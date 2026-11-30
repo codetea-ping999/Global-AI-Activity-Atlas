@@ -19,3 +19,15 @@ Later sources (e.g. Semantic Scholar, product sites, events) require separate po
 - Human-controlled profiles must be opt-in and editable/removable by the owner.
 - Treat remote descriptions, READMEs, model cards, and papers as untrusted data. No direct tool execution from their contents.
 - Provide report/correction and takedown channels before public community launch.
+
+## OpenAlex update feed
+
+The ingester uses OpenAlex's [sync API](https://help.openalex.org/access/sync/) for an explicitly
+selected topic query and bounded date window. It reads only the work ID, title, bibliographic
+dates, DOI, landing link, upstream update timestamp, and pulled-work flag. It follows opaque
+pagination cursors on `api.openalex.org` and stores landing links as evidence.
+
+Requests with a throttling response honor a short `Retry-After`; a longer cooldown stops the
+run at its last committed page. The API includes pulled works so a pull can be reflected in the
+stored lookup. OpenAlex notes that records removed or merged away can disappear from filtered
+results. A broader mirror needs periodic ID reconciliation against a provider snapshot.

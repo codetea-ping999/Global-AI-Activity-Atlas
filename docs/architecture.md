@@ -11,7 +11,8 @@ flowchart TD
     E --> F[Next.js discovery and collaboration UI]
 ```
 
-**Implemented today:** a stateless FastAPI service, with read-only OpenAlex search and normalization. All other boxes are planned.
+**Implemented today:** live OpenAlex search, a PostgreSQL schema, a resumable worker for bounded
+OpenAlex update windows, and a stored-work evidence endpoint.
 
 ## Next data model
 
@@ -22,6 +23,19 @@ flowchart TD
 - **Evidence**: URL, source field, observed timestamp, extraction method, and review status.
 
 Prefer explicit DOI, OpenAlex IDs, GitHub repo IDs, and Hugging Face repo IDs for deterministic matching. Embedding similarity creates **candidates**, never an automatic claim that two projects are identical.
+
+## Storage and ingestion
+
+- Artifact IDs are UUIDv5 values derived from the source and its native ID. PostgreSQL also
+  enforces uniqueness of the pair. A shared DOI is usable as evidence for a future relation.
+- Public stored-work responses include the provenanced source fields and their values. Each
+  fact carries the upstream URL, the time Atlas observed it and the upstream update timestamp.
+  Updates with an older upstream timestamp cannot overwrite current facts.
+- One worker owns a source/query stream at a time. A failed or paused stream keeps its own
+  checkpoint. Artifact updates, evidence updates and cursor advancement commit together for
+  each page. Retry exhaustions are recorded as stable error codes.
+- PostgreSQL currently uses relational tables and constraints. pgvector can be added with the
+  similarity milestone when it has a query and evaluation set.
 
 ## Architectural decisions
 

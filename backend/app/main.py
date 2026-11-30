@@ -1,17 +1,21 @@
-"""Minimal public API; data storage and other connectors are later milestones."""
+"""Read-only research discovery and stored evidence API."""
 
 from collections.abc import AsyncIterator
+from typing import Annotated
 
 import httpx
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 
 from app.connectors.openalex import (
     OPENALEX_API,
+    WORK_ID,
     OpenAlexClient,
     ResearchSearchResult,
     UpstreamUnavailable,
 )
-
+from app.database import connect, database_url
+from app.stored_research import StoredResearchWork, read_work
 
 app = FastAPI(title="Global AI Activity Atlas API", version="0.1.0")
 
@@ -33,9 +37,9 @@ async def health() -> dict[str, str]:
 
 @app.get("/api/v1/research/search", response_model=ResearchSearchResult)
 async def research_search(
-    q: str = Query(min_length=2, max_length=200),
-    limit: int = Query(default=10, ge=1, le=20),
-    connector: OpenAlexClient = Depends(get_openalex_client),
+    connector: Annotated[OpenAlexClient, Depends(get_openalex_client)],
+    q: Annotated[str, Query(min_length=2, max_length=200)],
+    limit: Annotated[int, Query(ge=1, le=20)] = 10,
 ) -> ResearchSearchResult:
     if not q.strip():
         raise HTTPException(status_code=422, detail="Query cannot be blank")
@@ -43,3 +47,24 @@ async def research_search(
         return await connector.search_works(q.strip(), limit)
     except UpstreamUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/research/stored/{source_id}", response_model=StoredResearchWork)
+async def stored_research(source_id: str) -> StoredResearchWork:
+    if not WORK_ID.fullmatch(source_id):
+        raise HTTPException(status_code=404, detail="Work not found")
+    url = database_url()
+    if not url:
+        raise HTTPException(
+            status_code=503, detail="Research storage is not configured"
+        )
+    try:
+        async with await connect(url) as db:
+            stored = await read_work(db, source_id)
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503, detail="Research storage is unavailable"
+        ) from exc
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Work not found")
+    return stored
