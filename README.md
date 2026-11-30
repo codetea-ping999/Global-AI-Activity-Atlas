@@ -2,7 +2,7 @@
 
 **世界中のAI研究・OSS・モデル・製品・開発者活動を横断し、調査・比較・連携の機会を発見するプロジェクト。**
 
-> Status: Phase 1 bootstrap. The current backend provides a read-only OpenAlex research search API. It is **not** yet a full cross-source activity atlas.
+> Status: Phase 1. The backend can search OpenAlex and save research metadata with field-level provenance in PostgreSQL.
 
 ## Goals
 
@@ -20,26 +20,51 @@ Requirements: Python 3.12+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ./backend
-uvicorn app.main:app --app-dir backend --reload
+python -m pip install ./backend
+uvicorn app.main:app
 ```
 
 On Windows, activate `.venv\Scripts\activate` instead. Endpoints:
 
 - `GET /api/v1/health` — process health.
 - `GET /api/v1/research/search?q=agent%20security&limit=5` — search publicly indexed OpenAlex research records, returning primary source links.
+- `GET /api/v1/research/stored/W123` — read stored facts for an OpenAlex work, including source URL, observation time, and upstream update time. Requires configured storage.
 - `/docs` — FastAPI interactive API documentation.
 
 Live research search requires network access to `https://api.openalex.org` and is subject to the provider's rate limits and terms. No API key or login is required for this initial development integration; do not use it to bulk-crawl the provider.
 
+## Store OpenAlex updates
+
+Use PostgreSQL 15 or newer and set `ATLAS_DATABASE_URL` to a connection for a dedicated Atlas database.
+For ingestion, set `OPENALEX_API_KEY` to a key with access to the
+[OpenAlex sync filters](https://help.openalex.org/api/filtering/#sync-filters-member-and-partner).
+Use local environment variables or your deployment's secret store for both values.
+
+```bash
+atlas migrate
+atlas ingest-openalex --query 'agent security' --since 2026-11-01 --through 2026-11-07 --max-pages 3
+atlas ingest-openalex --query 'agent security' --max-pages 3
+```
+
+An invocation processes up to the requested page budget. It returns a JSON status with its run ID,
+UTC date window, last committed cursor, page count, and any failure code. On `paused` or `failed`,
+run the same query again to resume the same window. If OpenAlex rejects an expired cursor, use
+`--restart-window` to replay that unfinished window from the beginning. The earlier run stays
+in the audit table and replay updates existing source IDs. After a completed run, an invocation
+without dates overlaps the prior high-water mark by one day and advances through yesterday in UTC.
+
+The connector requests pulled works as part of sync and removes them from normal stored lookup
+when the upstream flag changes. OpenAlex's update feed does not identify all deletions or merges.
+See [source policy](docs/source-policy.md) for the coverage and reconciliation limits.
+
 ### Tests
 
 ```bash
-cd backend
-python -m unittest discover -s tests -v
+python -m unittest discover -s backend/tests -v
 ```
 
-All tests use mocked upstream responses and require no external API access.
+Tests use mocked OpenAlex responses. Set `ATLAS_TEST_DATABASE_URL` to a disposable PostgreSQL
+database to include the integration tests. CI supplies its own PostgreSQL 17 service.
 
 ## Project map
 

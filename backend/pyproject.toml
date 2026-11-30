@@ -5,14 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "global-ai-activity-atlas-backend"
 version = "0.1.0"
-description = "Read-only research discovery backend for Global AI Activity Atlas"
+description = "Research discovery and provenance backend for Global AI Activity Atlas"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115,<1",
   "httpx>=0.27,<1",
+  "psycopg[binary]>=3.2,<4",
   "uvicorn>=0.30,<1",
 ]
+
+[project.scripts]
+atlas = "app.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["migrations/*.sql"]
