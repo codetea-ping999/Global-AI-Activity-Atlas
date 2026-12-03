@@ -5,8 +5,8 @@ The project must respect each source's API rules, data licenses, privacy require
 | Source | Planned contents | Policy / integration notes |
 |---|---|---|
 | [OpenAlex](https://help.openalex.org/api/) | Research metadata, identifiers, dates, landing links | Use official API, cap requests, record provenance; check pricing and terms before expanded crawling. |
-| [GitHub](https://docs.github.com/en/rest/search/search) | Public repository metadata, license, contributors, updates | Respect search rate limits and visibility. Do not collect access tokens or nonpublic content. |
-| [Hugging Face Hub](https://huggingface.co/docs/huggingface_hub/en/package_reference/hf_api) | Public models, datasets, Spaces metadata | Preserve per-artifact licenses and model cards; verify dataset/asset reuse rights independently. |
+| [GitHub](https://docs.github.com/en/rest/search/search#search-repositories) | Public repository ID, name, description, archive status, license label, stars, topics, update time | Anonymous requests with public visibility checks. |
+| [Hugging Face Hub](https://huggingface.co/docs/hub/api) | Public model, dataset, and Space metadata and available license labels | Anonymous requests. Space results require public visibility. |
 
 Later sources (e.g. Semantic Scholar, product sites, events) require separate policy review before ingest. [Semantic Scholar data licenses](https://api.semanticscholar.org/license/) distinguish usage rights, including commercial considerations.
 
@@ -19,6 +19,34 @@ Later sources (e.g. Semantic Scholar, product sites, events) require separate po
 - Human-controlled profiles must be opt-in and editable/removable by the owner.
 - Treat remote descriptions, READMEs, model cards, and papers as untrusted data. No direct tool execution from their contents.
 - Provide report/correction and takedown channels before public community launch.
+
+## GitHub and Hugging Face artifact search
+
+Each request searches one page on a fixed HTTPS provider host without credentials.
+The adapters discard nonpublic records, validate repository names before building
+canonical source links, and never follow upstream redirects. GitHub IDs use the
+numeric repository ID, which survives a rename. Hub IDs include the artifact kind
+and repository name, since the same name can identify a model, dataset, and Space.
+
+The application stores neither queries nor results from interactive searches in a
+database or cache. Access logs may still record query strings. Operators who retain
+logs should omit query strings from them. Source descriptions, tags, and labels
+are untrusted text. The adapters do not fetch or execute README files, model or
+dataset cards, weights, dataset contents, or Space code.
+
+GitHub reports detected repository licenses. The Hub reports publisher-provided
+license tags and may expose a license in a Space's card metadata. The adapter
+extracts that license field and discards other card metadata. Review the
+artifact's original source and terms before reusing or redistributing its contents.
+[GitHub API terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#h-api-terms) ·
+[Hugging Face license metadata](https://huggingface.co/docs/hub/repositories-licenses)
+
+One process allows eight GitHub attempts per rolling minute and 48 per hour, and
+60 Hub attempts per rolling five minutes. Transient errors get at most two retries.
+Throttling pauses subsequent calls to the same provider for a bounded cooldown.
+Deployments with multiple processes sharing an egress address need a shared
+budget before scaling. [GitHub rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) ·
+[Hub rate limits](https://huggingface.co/docs/hub/rate-limits)
 
 ## OpenAlex update feed
 

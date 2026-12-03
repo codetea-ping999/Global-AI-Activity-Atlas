@@ -7,6 +7,7 @@ import httpx
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 
+from app.artifact_search import router as artifact_router
 from app.connectors.openalex import (
     OPENALEX_API,
     WORK_ID,
@@ -18,6 +19,7 @@ from app.database import connect, database_url
 from app.stored_research import StoredResearchWork, read_work
 
 app = FastAPI(title="Global AI Activity Atlas API", version="0.1.0")
+app.include_router(artifact_router)
 
 
 async def get_openalex_client() -> AsyncIterator[OpenAlexClient]:
