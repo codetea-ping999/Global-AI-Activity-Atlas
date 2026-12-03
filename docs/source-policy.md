@@ -48,6 +48,24 @@ Deployments with multiple processes sharing an egress address need a shared
 budget before scaling. [GitHub rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) ·
 [Hub rate limits](https://huggingface.co/docs/hub/rate-limits)
 
+### Public catalog retention
+
+`atlas ingest-public` explicitly stores one page of public metadata for a
+single query and artifact type. The catalog retains canonical source links,
+normalized fields, and evidence with the observation time and, when supplied,
+the upstream update time. Refreshes cannot replace a known upstream version
+with an older or undated response. Search terms and raw responses are excluded
+from catalog storage.
+
+Public catalog observations are searchable for 72 hours after the last accepted
+observation. A listing can change visibility between observations and remain
+searchable until then. A successful refresh or `atlas purge-public` removes
+expired records and their evidence. Schedule the purge even during provider
+outages. These expiry rules apply to GitHub and Hugging Face only.
+
+A separate CLI process has its own local quota windows. Coordinate schedules
+and request budgets when refreshes and live search share an egress address.
+
 ## OpenAlex update feed
 
 The ingester uses OpenAlex's [sync API](https://help.openalex.org/access/sync/) for an explicitly

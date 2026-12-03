@@ -8,6 +8,7 @@ import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 
 from app.artifact_search import router as artifact_router
+from app.connectors.artifacts import public_search_query
 from app.connectors.openalex import (
     OPENALEX_API,
     WORK_ID,
@@ -16,7 +17,12 @@ from app.connectors.openalex import (
     UpstreamUnavailable,
 )
 from app.database import connect, database_url
-from app.stored_research import StoredResearchWork, read_work
+from app.stored_research import (
+    IndexedResearchSearchResult,
+    StoredResearchWork,
+    read_work,
+    search_index,
+)
 
 app = FastAPI(title="Global AI Activity Atlas API", version="0.1.0")
 app.include_router(artifact_router)
@@ -70,3 +76,26 @@ async def stored_research(source_id: str) -> StoredResearchWork:
     if stored is None:
         raise HTTPException(status_code=404, detail="Work not found")
     return stored
+
+
+@app.get("/api/v1/research/indexed/search", response_model=IndexedResearchSearchResult)
+async def indexed_research_search(
+    q: Annotated[str, Query(min_length=2, max_length=200)],
+    limit: Annotated[int, Query(ge=1, le=20)] = 10,
+) -> IndexedResearchSearchResult:
+    try:
+        query = public_search_query(q)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    url = database_url()
+    if not url:
+        raise HTTPException(
+            status_code=503, detail="Research storage is not configured"
+        )
+    try:
+        async with await connect(url) as db:
+            return await search_index(db, query, limit)
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503, detail="Research storage is unavailable"
+        ) from exc

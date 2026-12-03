@@ -1,13 +1,18 @@
 """API contract shared by the public repository metadata providers."""
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel
 
 ArtifactKind = Literal["repository", "model", "dataset", "space"]
 HubKind = Literal["model", "dataset", "space"]
 ArtifactSource = Literal["github", "huggingface"]
+ARTIFACT_KINDS = get_args(ArtifactKind)
+
+
+def artifact_source(kind: ArtifactKind) -> ArtifactSource:
+    return "github" if kind == "repository" else "huggingface"
 
 
 def public_search_query(value: str) -> str:
@@ -39,6 +44,14 @@ class ArtifactSearchResult(BaseModel):
     source: ArtifactSource
     kind: ArtifactKind
     items: list[PublicArtifact]
+
+
+class IndexedPublicArtifact(PublicArtifact):
+    observed_at: datetime
+
+
+class IndexedArtifactSearchResult(ArtifactSearchResult):
+    items: list[IndexedPublicArtifact]
 
 
 def metadata_count(value: object) -> int | None:

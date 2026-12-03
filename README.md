@@ -31,6 +31,8 @@ On Windows, activate `.venv\Scripts\activate` instead. Endpoints:
 - `GET /api/v1/research/stored/W123` — read stored facts for an OpenAlex work, including source URL, observation time, and upstream update time. Requires configured storage.
 - `GET /api/v1/artifacts/repository/search?q=rag&limit=5` — search GitHub public repository metadata.
 - `GET /api/v1/artifacts/model/search?q=bert&limit=5` — search public Hugging Face metadata. Replace `model` with `dataset` or `space` to choose another Hub collection.
+- `GET /api/v1/research/indexed/search?q=bert&limit=5` — search stored OpenAlex titles.
+- `GET /api/v1/artifacts/repository/indexed/search?q=rag&limit=5` — search stored public metadata by name, description, or tags. Also accepts `model`, `dataset`, and `space`.
 - `/docs` — FastAPI interactive API documentation.
 
 Live research search requires network access to `https://api.openalex.org` and is subject to the provider's rate limits and terms. No API key or login is required for this initial development integration; do not use it to bulk-crawl the provider.
@@ -62,6 +64,21 @@ without dates overlaps the prior high-water mark by one day and advances through
 The connector requests pulled works as part of sync and removes them from normal stored lookup
 when the upstream flag changes. OpenAlex's update feed does not identify all deletions or merges.
 See [source policy](docs/source-policy.md) for the coverage and reconciliation limits.
+
+## Populate the public artifact index
+
+Run `atlas migrate` first with `ATLAS_DATABASE_URL` set. Each refresh retrieves
+one anonymous page from the selected provider.
+
+```bash
+atlas ingest-public --kind repository --query rag --limit 10
+atlas ingest-public --kind model --query bert --limit 10
+atlas purge-public
+```
+
+Indexed results report a canonical source link, when Atlas observed the record,
+and the upstream update time when available. Run `atlas purge-public` regularly
+to delete expired records and their evidence even if provider refreshes fail.
 
 ### Tests
 
