@@ -1,7 +1,8 @@
-"""Run schema migrations or ingest one bounded OpenAlex batch."""
+"""Run schema migrations or ingest bounded provider metadata."""
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from datetime import date
@@ -9,9 +10,13 @@ from datetime import date
 import httpx
 import psycopg
 
+from app.connectors.artifacts import ARTIFACT_KINDS
+from app.connectors.http import MetadataThrottled, MetadataUnavailable
 from app.connectors.openalex import OPENALEX_API, OpenAlexClient
+from app.connectors.public import metadata_http
 from app.database import connect, database_url, migrate
 from app.ingestion import IngestionConfigurationError, ingest_openalex
+from app.public_catalog import purge_expired_public, refresh_public_catalog
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -22,6 +27,17 @@ async def _run(args: argparse.Namespace) -> int:
         async with await connect(url) as db:
             await migrate(db)
         print("Atlas schema is up to date")
+        return 0
+    if args.command == "purge-public":
+        async with await connect(url) as db:
+            print(json.dumps({"expired": await purge_expired_public(db)}))
+        return 0
+    if args.command == "ingest-public":
+        async with await connect(url) as db, metadata_http(args.kind) as http:
+            result = await refresh_public_catalog(
+                db, http, args.kind, args.query, args.limit
+            )
+        print(result.model_dump_json())
         return 0
 
     key = os.environ.get("OPENALEX_API_KEY")
@@ -62,6 +78,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="atlas")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="apply PostgreSQL migrations")
+    commands.add_parser(
+        "purge-public", help="delete expired public metadata and its evidence"
+    )
+    public = commands.add_parser(
+        "ingest-public", help="index one page of public metadata"
+    )
+    public.add_argument("--kind", choices=ARTIFACT_KINDS, required=True)
+    public.add_argument("--query", required=True)
+    public.add_argument("--limit", type=int, default=10)
     ingest = commands.add_parser(
         "ingest-openalex", help="start or resume a bounded update window"
     )
@@ -82,6 +107,15 @@ def main() -> int:
         return asyncio.run(_run(parser.parse_args()))
     except IngestionConfigurationError as exc:
         print(str(exc), file=sys.stderr)
+        return 1
+    except MetadataThrottled as exc:
+        print(
+            f"Metadata provider rate limited; retry after {exc.retry_after} seconds.",
+            file=sys.stderr,
+        )
+        return 1
+    except MetadataUnavailable:
+        print("Metadata provider is unavailable.", file=sys.stderr)
         return 1
     except psycopg.Error:
         print(
