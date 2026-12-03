@@ -2,7 +2,7 @@
 
 **世界中のAI研究・OSS・モデル・製品・開発者活動を横断し、調査・比較・連携の機会を発見するプロジェクト。**
 
-> Status: Phase 1. The backend can search OpenAlex and save research metadata with field-level provenance in PostgreSQL.
+> Status: Phase 1. The backend searches OpenAlex, GitHub, and Hugging Face. OpenAlex research metadata can be saved with field-level provenance in PostgreSQL.
 
 ## Goals
 
@@ -29,9 +29,15 @@ On Windows, activate `.venv\Scripts\activate` instead. Endpoints:
 - `GET /api/v1/health` — process health.
 - `GET /api/v1/research/search?q=agent%20security&limit=5` — search publicly indexed OpenAlex research records, returning primary source links.
 - `GET /api/v1/research/stored/W123` — read stored facts for an OpenAlex work, including source URL, observation time, and upstream update time. Requires configured storage.
+- `GET /api/v1/artifacts/repository/search?q=rag&limit=5` — search GitHub public repository metadata.
+- `GET /api/v1/artifacts/model/search?q=bert&limit=5` — search public Hugging Face metadata. Replace `model` with `dataset` or `space` to choose another Hub collection.
 - `/docs` — FastAPI interactive API documentation.
 
 Live research search requires network access to `https://api.openalex.org` and is subject to the provider's rate limits and terms. No API key or login is required for this initial development integration; do not use it to bulk-crawl the provider.
+
+Artifact search uses anonymous requests and does not require PostgreSQL. Each call reads one
+provider page. Throttled calls return HTTP 503 with `Retry-After`; unusable provider responses
+return HTTP 502. See the [public-data source policy](docs/source-policy.md#github-and-hugging-face-artifact-search).
 
 ## Store OpenAlex updates
 
@@ -63,7 +69,7 @@ See [source policy](docs/source-policy.md) for the coverage and reconciliation l
 python -m unittest discover -s backend/tests -v
 ```
 
-Tests use mocked OpenAlex responses. Set `ATLAS_TEST_DATABASE_URL` to a disposable PostgreSQL
+Search tests use mocked provider responses. Set `ATLAS_TEST_DATABASE_URL` to a disposable PostgreSQL
 database to include the integration tests. CI supplies its own PostgreSQL 17 service.
 
 ## Project map
