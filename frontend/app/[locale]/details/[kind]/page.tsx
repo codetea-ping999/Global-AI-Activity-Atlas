@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { ItemDetails } from "../../../../components/item-details";
+import { RelatedArtifactsPending, RelatedArtifactsSection } from "../../../../components/related-artifacts";
 import { isKind, isLocale, searchHref, topics } from "../../../../lib/catalog";
 
 export default async function Page({
@@ -31,6 +33,10 @@ export default async function Page({
       kind={kind}
       id={id}
       back={searchHref(locale, query, priorScope, activeTopic)}
-    />
+    >
+      <Suspense fallback={<RelatedArtifactsPending locale={locale} />}>
+        <RelatedArtifactsSection locale={locale} kind={kind} id={id} />
+      </Suspense>
+    </ItemDetails>
   );
 }

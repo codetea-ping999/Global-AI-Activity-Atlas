@@ -138,3 +138,60 @@ test("does not render stale comparison facts on failure and drops missing entrie
   await page.reload();
   await expect(page.getByRole("columnheader")).toHaveCount(3);
 });
+
+test("shows related source evidence on mobile and keeps detail available on failure", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 320, height: 860 });
+  await page.goto("/ja/details/research?id=W200&q=bert");
+  await expect(page.getByRole("heading", { name: "BERT paper" })).toBeVisible();
+  const related = page.getByRole("region", { name: "関連資料" });
+  await expect(related.getByText("補完する資料 · 未確認")).toBeVisible();
+  await expect(related.getByText("Untrusted relation evidence")).toHaveCount(0);
+  await expect(
+    related.getByRole("link", { name: "atlas-example/bert" }),
+  ).toHaveAttribute("href", "https://github.com/atlas-example/bert");
+  const evidence = related.getByText("出典と根拠を表示");
+  await evidence.focus();
+  await page.keyboard.press("Enter");
+  await expect(related.getByRole("link", { name: "OpenAlex" })).toHaveAttribute(
+    "href",
+    "https://openalex.org/W200",
+  );
+  await expect(related.getByText("観測日").first()).toBeVisible();
+  const reportLink = await related
+    .getByRole("link", { name: "関連づけを報告" })
+    .getAttribute("href");
+  expect(reportLink).toBeTruthy();
+  const reportUrl = new URL(reportLink ?? "");
+  expect(reportUrl.pathname).toBe(
+    "/codetea-ping999/Global-AI-Activity-Atlas/issues/new",
+  );
+  expect(reportUrl.searchParams.get("body")).toContain(
+    "Indexed item: openalex / W200",
+  );
+  expect(reportUrl.searchParams.get("body")).toContain(
+    "Suggested item: github / 4321",
+  );
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBe(320);
+
+  await page.goto("/en/details/repository?id=4321&q=bert");
+  await expect(
+    page.getByRole("heading", { name: "atlas-example/bert" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Related artifacts" }),
+  ).toHaveCount(0);
+  await page.goto("/en/details/model?id=model%3Aatlas-example%2Fbert&q=bert");
+  await expect(
+    page.getByRole("heading", { name: "atlas-example/bert-model" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Related artifacts are temporarily unavailable."),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});

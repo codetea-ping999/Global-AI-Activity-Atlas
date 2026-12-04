@@ -17,6 +17,8 @@ from app.connectors.public import metadata_http
 from app.database import connect, database_url, migrate
 from app.ingestion import IngestionConfigurationError, ingest_openalex
 from app.public_catalog import purge_expired_public, refresh_public_catalog
+from app.related import SOURCES
+from app.related_store import review_relation
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -38,6 +40,21 @@ async def _run(args: argparse.Namespace) -> int:
                 db, http, args.kind, args.query, args.limit
             )
         print(result.model_dump_json())
+        return 0
+    if args.command == "review-relation":
+        subject, target = tuple(args.subject), tuple(args.target)
+        if subject[0] not in SOURCES or target[0] not in SOURCES:
+            raise IngestionConfigurationError(
+                "Use openalex, github, or huggingface as the source"
+            )
+        try:
+            async with await connect(url) as db:
+                review = await review_relation(
+                    db, subject, target, args.relation, args.status, args.note
+                )
+        except ValueError as exc:
+            raise IngestionConfigurationError(str(exc)) from exc
+        print(json.dumps(review, default=str))
         return 0
 
     key = os.environ.get("OPENALEX_API_KEY")
@@ -87,6 +104,18 @@ def main() -> int:
     public.add_argument("--kind", choices=ARTIFACT_KINDS, required=True)
     public.add_argument("--query", required=True)
     public.add_argument("--limit", type=int, default=10)
+    review = commands.add_parser(
+        "review-relation", help="confirm or reject a suggested relation"
+    )
+    review.add_argument("--subject", nargs=2, required=True, metavar=("SOURCE", "ID"))
+    review.add_argument("--target", nargs=2, required=True, metavar=("SOURCE", "ID"))
+    review.add_argument(
+        "--relation",
+        required=True,
+        choices=["same_artifact", "similar_goal", "complementary"],
+    )
+    review.add_argument("--status", required=True, choices=["confirmed", "rejected"])
+    review.add_argument("--note", required=True)
     ingest = commands.add_parser(
         "ingest-openalex", help="start or resume a bounded update window"
     )

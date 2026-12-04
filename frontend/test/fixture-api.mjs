@@ -61,6 +61,20 @@ createServer((request, response) => {
     response.end(JSON.stringify(body));
   };
   if (url.pathname === "/health") return send(200, {});
+  if (url.pathname === "/api/v1/relations/suggestions") {
+    const source = url.searchParams.get("source");
+    if (source === "github") return send(404, {});
+    if (source === "huggingface") return send(503, {});
+    return send(200, { ranking: "keyword", items: [{
+      source: "github", source_id: repository.source_id, kind: "repository",
+      title: repository.title, source_url: repository.source_url,
+      relation: "complementary", reason: "source_link", review_status: "candidate",
+      shared_terms: [], evidence: [
+        { source_url: paper.source_url, observed_at: observedAt, field: "catalog_metadata", value: paper.title },
+        { source_url: repository.source_url, observed_at: observedAt, field: "purpose", value: "Example implementation" },
+      ],
+    }] });
+  }
 
   const root = url.pathname.replace(/\/(search|item)$/, "");
   if (request.method !== "GET" || !index.has(root)) {
