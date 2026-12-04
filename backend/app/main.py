@@ -21,6 +21,7 @@ from app.connectors.openalex import (
     UpstreamUnavailable,
 )
 from app.database import connect, database_url
+from app.profiles import router as profile_router
 from app.related_store import router as related_router
 from app.stored_research import (
     IndexedResearchSearchResult,
@@ -48,6 +49,7 @@ app = FastAPI(
 app.add_middleware(RequestMetrics)
 app.include_router(artifact_router)
 app.include_router(related_router)
+app.include_router(profile_router)
 
 
 @app.exception_handler(Exception)
