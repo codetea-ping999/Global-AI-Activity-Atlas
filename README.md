@@ -11,7 +11,31 @@
 - Distinguish **identical artifacts** from **similar goals** and **complementary efforts**.
 - Enable opt-in, consent-based developer collaboration.
 
-Initial worldwide focus: **AI agents**, **RAG / knowledge systems**, and **AI agent security**. Japanese/English UI and cross-source indexing are planned, not implemented.
+Initial worldwide focus: **AI agents**, **RAG / knowledge systems**, and **AI agent security**.
+
+## Run the discovery UI
+
+Start the API and populate the PostgreSQL index using the instructions below.
+Then run the Next.js frontend with Node.js 20.9 or later.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000` for English or switch to Japanese. Search all
+indexed sources or filter by artifact type and use the topic shortcuts for
+preset searches. Details use permanent source IDs and expose the original
+links. Select up to three results to compare their source, purpose, maturity,
+license, and dates. Values are shown as unknown when the source omits them.
+The browser tab stores comparison IDs and re-reads the current records from
+the index when opening the comparison.
+
+Set the frontend's server-only `ATLAS_API_BASE_URL` to override
+`http://127.0.0.1:8000`. The frontend checks are `npm run typecheck`,
+`npm run build`, and `npm run test:e2e` with Playwright Chromium.
+Earth at night imagery is credited to [NASA Scientific Visualization Studio](https://svs.gsfc.nasa.gov/30878/).
 
 ## Run the API locally
 

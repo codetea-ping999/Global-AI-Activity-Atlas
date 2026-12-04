@@ -19,6 +19,7 @@ from app.connectors.openalex import (
 from app.database import connect, database_url
 from app.stored_research import (
     IndexedResearchSearchResult,
+    IndexedResearchWork,
     StoredResearchWork,
     read_work,
     search_index,
@@ -87,6 +88,24 @@ async def indexed_research_search(
         query = public_search_query(q)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _read_research_index(query, limit)
+
+
+@app.get("/api/v1/research/indexed/item", response_model=IndexedResearchWork)
+async def indexed_research_item(
+    id: Annotated[str, Query(min_length=1, max_length=31)],
+) -> IndexedResearchWork:
+    if not WORK_ID.fullmatch(id):
+        raise HTTPException(status_code=422, detail="Invalid research identity")
+    result = await _read_research_index(id, 1, source_id=id)
+    if not result.items:
+        raise HTTPException(status_code=404, detail="Work not found")
+    return result.items[0]
+
+
+async def _read_research_index(
+    query: str, limit: int, *, source_id: str | None = None
+) -> IndexedResearchSearchResult:
     url = database_url()
     if not url:
         raise HTTPException(
@@ -94,7 +113,7 @@ async def indexed_research_search(
         )
     try:
         async with await connect(url) as db:
-            return await search_index(db, query, limit)
+            return await search_index(db, query, limit, source_id=source_id)
     except psycopg.Error as exc:
         raise HTTPException(
             status_code=503, detail="Research storage is unavailable"

@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
@@ -188,11 +188,21 @@ async def _purge_expired(db: AsyncConnection[DictRow]) -> int:
 
 
 async def search_public_index(
-    db: AsyncConnection[DictRow], kind: ArtifactKind, query: str, limit: int
+    db: AsyncConnection[DictRow],
+    kind: ArtifactKind,
+    query: str,
+    limit: int,
+    *,
+    source_id: str | None = None,
 ) -> IndexedArtifactSearchResult:
     source = artifact_source(kind)
+    predicate = (
+        sql.SQL("source_native_id = %s")
+        if source_id is not None
+        else sql.SQL("to_tsvector('simple', coalesce(index_text, '')) @@ terms.query")
+    )
     cursor = await db.execute(
-        """SELECT a.*, e.fields
+        sql.SQL("""SELECT a.*, e.fields
            FROM (
                SELECT id, source_native_id, title, canonical_url, source_updated_at, observed_at,
                       ts_rank(to_tsvector('simple', coalesce(index_text, '')), terms.query) AS rank
@@ -201,7 +211,7 @@ async def search_public_index(
                WHERE source IN ('github', 'huggingface') AND NOT is_pulled
                      AND source = %s AND kind = %s
                      AND observed_at > statement_timestamp() - %s
-                     AND to_tsvector('simple', coalesce(index_text, '')) @@ terms.query
+                     AND {}
                ORDER BY rank DESC, observed_at DESC, source_native_id
                LIMIT %s
            ) a
@@ -210,8 +220,18 @@ async def search_public_index(
                FROM evidence
                WHERE artifact_id = a.id AND extraction_method = %s
            ) e ON true
-           ORDER BY a.rank DESC, a.observed_at DESC, a.source_native_id""",
-        (query, source, kind, CATALOG_RETENTION, limit, f"{source}_metadata_api"),
+           ORDER BY a.rank DESC, a.observed_at DESC, a.source_native_id""").format(
+            predicate
+        ),
+        (
+            query,
+            source,
+            kind,
+            CATALOG_RETENTION,
+            *((source_id,) if source_id is not None else ()),
+            limit,
+            f"{source}_metadata_api",
+        ),
     )
     return IndexedArtifactSearchResult(
         query=query,

@@ -422,6 +422,21 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
                 papers = await client.get(
                     "/api/v1/research/indexed/search", params={"q": "bert"}
                 )
+                paper = await client.get(
+                    "/api/v1/research/indexed/item", params={"id": "W50"}
+                )
+                exact_model = await client.get(
+                    "/api/v1/artifacts/model/indexed/item",
+                    params={"id": "model:sample/BERT"},
+                )
+                wrong_kind = await client.get(
+                    "/api/v1/artifacts/space/indexed/item",
+                    params={"id": "model:sample/BERT"},
+                )
+                expired_dataset = await client.get(
+                    "/api/v1/artifacts/dataset/indexed/item",
+                    params={"id": "dataset:sample/BERT"},
+                )
             with patch.dict(os.environ, {"ATLAS_DATABASE_URL": ""}):
                 missing = await client.get(
                     "/api/v1/artifacts/model/indexed/search", params={"q": "bert"}
@@ -434,6 +449,9 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(models.json()["items"][0]["source_updated_at"])
         self.assertEqual(datasets.status_code, 200)
         self.assertEqual(datasets.json()["items"], [])
+        self.assertEqual(exact_model.json(), models.json()["items"][0])
+        self.assertEqual(wrong_kind.status_code, 404)
+        self.assertEqual(expired_dataset.status_code, 404)
         self.assertEqual(
             [item["source_id"] for item in papers.json()["items"]], ["W50"]
         )
@@ -441,6 +459,7 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
             papers.json()["items"][0]["observed_at"],
             expired.isoformat().replace("+00:00", "Z"),
         )
+        self.assertEqual(paper.json(), papers.json()["items"][0])
         self.assertEqual(missing.status_code, 503)
         self.assertEqual(await purge_expired_public(self.db), 1)
         self.assertEqual(await purge_expired_public(self.db), 0)
