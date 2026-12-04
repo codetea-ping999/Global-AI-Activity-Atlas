@@ -26,7 +26,13 @@ function LanguageLink({ locale }: { locale: Locale }) {
   );
 }
 
-export function SiteHeader({ locale }: { locale: Locale }) {
+export function SiteHeader({
+  locale,
+  profilesEnabled,
+}: {
+  locale: Locale;
+  profilesEnabled: boolean;
+}) {
   const t = strings[locale];
   const { items } = useComparison();
   const path = usePathname();
@@ -63,6 +69,14 @@ export function SiteHeader({ locale }: { locale: Locale }) {
               {items.length}
             </span>
           </Link>
+          {profilesEnabled && (
+            <Link
+              href={`/${locale}/profile`}
+              aria-current={path === `/${locale}/profile` ? "page" : undefined}
+            >
+              {locale === "ja" ? "プロフィール" : "Profiles"}
+            </Link>
+          )}
         </nav>
         <Suspense
           fallback={

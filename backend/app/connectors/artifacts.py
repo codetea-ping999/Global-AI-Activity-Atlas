@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Literal, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ArtifactKind = Literal["repository", "model", "dataset", "space"]
 HubKind = Literal["model", "dataset", "space"]
@@ -37,6 +37,8 @@ class PublicArtifact(BaseModel):
     gated: bool | None = None
     purpose: str | None = None
     archived: bool | None = None
+    # Used to verify a GitHub repository claim. Never include this in API output.
+    github_owner_id: int | None = Field(default=None, exclude=True)
 
 
 class ArtifactSearchResult(BaseModel):

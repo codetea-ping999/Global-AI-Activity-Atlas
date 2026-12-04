@@ -80,6 +80,7 @@ jobs:
       - name: Check TypeScript and build
         env:
           ATLAS_API_BASE_URL: http://127.0.0.1:4382
+          ATLAS_PROFILES_ENABLED: '1'
         run: npm run typecheck && npm run build
       - name: Install Chromium
         run: npm exec playwright install --with-deps chromium

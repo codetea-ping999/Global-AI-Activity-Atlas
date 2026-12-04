@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from datetime import date
+from uuid import UUID
 
 import httpx
 import psycopg
@@ -17,6 +18,9 @@ from app.connectors.openalex import OPENALEX_API, OpenAlexClient
 from app.connectors.public import metadata_http
 from app.database import connect, database_url, migrate
 from app.ingestion import IngestionConfigurationError, ingest_openalex
+from app.profile_claims import pending_claims, review_claim
+from app.profile_moderation import pending_reports, release_profile_hold, resolve_report
+from app.profile_store import purge_expired_profile_state
 from app.public_catalog import purge_expired_public, refresh_public_catalog
 from app.related import SOURCES
 from app.related_store import review_relation
@@ -79,6 +83,18 @@ async def _run(args: argparse.Namespace) -> int:
             raise IngestionConfigurationError(str(exc)) from exc
         print(json.dumps(review, default=str))
         return 0
+    if args.command == "purge-profile-state":
+        async with await connect(url) as db:
+            print(json.dumps(await purge_expired_profile_state(db)))
+        return 0
+    if args.command in {
+        "profile-reports",
+        "review-profile-report",
+        "restore-profile",
+        "profile-claims",
+        "review-profile-claim",
+    }:
+        return await _moderate_profiles(args, url)
 
     key = os.environ.get("OPENALEX_API_KEY")
     if not key or any(not 33 <= ord(char) <= 126 for char in key):
@@ -112,6 +128,34 @@ async def _run(args: argparse.Namespace) -> int:
             "OpenAlex refused sync access. Check the key and its plan.", file=sys.stderr
         )
     return 1 if result.status == "failed" else 0
+
+
+async def _moderate_profiles(args: argparse.Namespace, url: str) -> int:
+    async with await connect(url) as db:
+        if args.command in {"profile-reports", "profile-claims"}:
+            if not 1 <= args.limit <= 100:
+                raise IngestionConfigurationError("--limit must be between 1 and 100")
+            result = (
+                await pending_reports(db, args.limit)
+                if args.command == "profile-reports"
+                else await pending_claims(db, args.limit)
+            )
+        elif args.command == "review-profile-report":
+            result = await resolve_report(db, args.report_id, args.decision)
+            if result is None:
+                raise IngestionConfigurationError("Pending profile report not found")
+        elif args.command == "review-profile-claim":
+            result = await review_claim(db, args.claim_id, args.decision)
+            if result is None:
+                raise IngestionConfigurationError(
+                    "Claim is no longer pending or eligible for this decision"
+                )
+        else:
+            if not await release_profile_hold(db, args.profile_id):
+                raise IngestionConfigurationError("Hidden profile not found")
+            result = {"profile_id": args.profile_id, "moderation_hidden": False}
+    print(json.dumps(result, default=str))
+    return 0
 
 
 def main() -> int:
@@ -153,6 +197,30 @@ def main() -> int:
     )
     review.add_argument("--status", required=True, choices=["confirmed", "rejected"])
     review.add_argument("--note", required=True)
+    commands.add_parser(
+        "purge-profile-state",
+        help="remove expired profile sessions, sign-in challenges and reports",
+    )
+    reports = commands.add_parser(
+        "profile-reports", help="list pending public profile reports"
+    )
+    reports.add_argument("--limit", type=int, default=20)
+    profile_review = commands.add_parser(
+        "review-profile-report", help="resolve a report and optionally hide a profile"
+    )
+    profile_review.add_argument("report_id", type=UUID)
+    profile_review.add_argument("--decision", choices=("dismiss", "hide"), required=True)
+    restore = commands.add_parser("restore-profile", help="lift a profile moderation hold")
+    restore.add_argument("profile_id", type=UUID)
+    claims = commands.add_parser(
+        "profile-claims", help="list pending public repository claims"
+    )
+    claims.add_argument("--limit", type=int, default=20)
+    claim_review = commands.add_parser(
+        "review-profile-claim", help="approve or reject a pending repository claim"
+    )
+    claim_review.add_argument("claim_id", type=UUID)
+    claim_review.add_argument("--decision", choices=("approved", "rejected"), required=True)
     ingest = commands.add_parser(
         "ingest-openalex", help="start or resume a bounded update window"
     )
