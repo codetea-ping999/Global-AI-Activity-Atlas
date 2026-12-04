@@ -13,6 +13,8 @@ from time import monotonic, time
 
 import httpx
 
+from app.telemetry import provider_request
+
 _ATTEMPTS = 3
 _ATTEMPT_TIMEOUT_SECONDS = 6
 _MAX_RESPONSE_BYTES = 1024 * 1024
@@ -104,10 +106,12 @@ class MetadataHTTP:
         client: httpx.AsyncClient,
         budget: RequestBudget,
         *,
+        provider: str | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._client = client
         self._budget = budget
+        self._provider = provider
         self._sleep = sleep
 
     def cooldown_seconds(self) -> int:
@@ -117,8 +121,9 @@ class MetadataHTTP:
         for attempt in range(_ATTEMPTS):
             self._budget.reserve()
             try:
-                async with asyncio.timeout(_ATTEMPT_TIMEOUT_SECONDS):
-                    return await self._read_once(path, params)
+                with provider_request(self._provider) as observe_status:
+                    async with asyncio.timeout(_ATTEMPT_TIMEOUT_SECONDS):
+                        return await self._read_once(path, params, observe_status)
             except (httpx.TransportError, TimeoutError, _RetryableResponse):
                 if attempt + 1 == _ATTEMPTS:
                     raise MetadataUnavailable from None
@@ -131,19 +136,18 @@ class MetadataHTTP:
         self,
         path: str,
         params: list[tuple[str, str]],
+        observe_status: Callable[[int], None],
     ) -> object:
         async with self._client.stream(
             "GET", path, params=params, follow_redirects=False
         ) as response:
             code = response.status_code
+            observe_status(code)
             quota_wait = _quota_wait(response.headers)
             if response.is_success:
                 if quota_wait is not None:
                     self._budget.defer(min(quota_wait, _MAX_COOLDOWN_SECONDS))
-                if (
-                    response.headers.get("Content-Encoding", "identity").lower()
-                    != "identity"
-                ):
+                if response.headers.get("Content-Encoding", "identity").lower() != "identity":
                     raise MetadataUnavailable
                 data = bytearray()
                 async for chunk in response.aiter_bytes(8192):

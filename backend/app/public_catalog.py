@@ -9,6 +9,7 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
+from app.catalog_listing import held_ids, lock_ingestion
 from app.connectors.artifacts import (
     ArtifactKind,
     ArtifactSearchResult,
@@ -81,8 +82,16 @@ async def save_public_page(
     indexed = 0
     async with db.transaction():
         await db.execute("SELECT pg_advisory_xact_lock(%s)", (_WRITE_LOCK,))
+        if page.items:
+            await lock_ingestion(db)
+            blocked = await held_ids(
+                db, page.source, [item.source_id for item in page.items]
+            )
+        else:
+            blocked = set()
         for item in page.items:
-            indexed += await _save_artifact(db, item, observed_at)
+            if item.source_id not in blocked:
+                indexed += await _save_artifact(db, item, observed_at)
         expired = await _purge_expired(db)
     return CatalogRefresh(
         source=page.source,
