@@ -454,7 +454,12 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
                 licenses=[],
                 tags=[],
             )
-            for name, title in (("one", "音声認識モデル"), ("two", "音声認識システム"))
+            for name, title in (
+                ("one", "音声認識モデル"),
+                ("two", "音声認識システム"),
+                ("fullwidth", "ドラゴンクエスト"),
+                ("halfwidth", "ﾄﾞﾗｺﾞﾝｸｴｽﾄ"),
+            )
         ]
         await save_public_page(
             self.db,
@@ -469,13 +474,19 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://atlas"
             ) as client:
-                response = await client.get(
-                    "/api/v1/relations/suggestions",
-                    params={"source": "huggingface", "id": items[0].source_id},
-                )
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["items"][0]["source_id"], items[1].source_id)
-        self.assertEqual(response.json()["items"][0]["reason"], "shared_terms")
+                for anchor, expected in ((0, 1), (2, 3), (3, 2)):
+                    with self.subTest(anchor=items[anchor].title):
+                        response = await client.get(
+                            "/api/v1/relations/suggestions",
+                            params={"source": "huggingface", "id": items[anchor].source_id},
+                        )
+                        self.assertEqual(response.status_code, 200, response.text)
+                        suggestions = response.json()["items"]
+                        self.assertEqual(
+                            [item["source_id"] for item in suggestions],
+                            [items[expected].source_id],
+                        )
+                        self.assertEqual(suggestions[0]["reason"], "shared_terms")
         self.assertEqual(await self.count("relations"), 0)
 
     async def count(self, table: str) -> int:

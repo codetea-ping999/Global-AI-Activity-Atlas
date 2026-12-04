@@ -103,6 +103,7 @@ class RelatedArtifacts(BaseModel):
 
 
 def japanese_bigrams(value: str) -> set[str]:
+    value = unicodedata.normalize("NFKC", value)
     return {
         word[index : index + 2]
         for word in _JAPANESE.findall(value)
