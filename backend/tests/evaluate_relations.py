@@ -46,16 +46,17 @@ def load_labels():
                 purpose=purpose if source != "openalex" else None,
                 doi=fixture["dois"].get(name),
             )
-    strong = {
+    explicit = {
         frozenset((left, right)): kind
         for left, right, kind in fixture["explicit_relations"]
     }
-    return artifacts, groups, strong
+    return artifacts, groups, explicit
 
 
-def measure(artifacts, groups, strong, vectors=None, *, embedding_only=False):
+def measure(artifacts, groups, explicit, vectors=None, *, embedding_only=False):
     by_key = {item.key: name for name, item in artifacts.items()}
-    totals = {"returned": 0, "false_merges": 0, "traced": 0, "typed_hits": 0}
+    totals = {"returned": 0, "false_merges": 0, "traced": 0, "explicit_hits": 0}
+    total_hits = 0
     per_topic = {}
     durations = []
     for topic, labels in groups.items():
@@ -75,12 +76,11 @@ def measure(artifacts, groups, strong, vectors=None, *, embedding_only=False):
             durations.append((perf_counter() - started) * 1000)
             for item in response.items:
                 label = by_key[(item.source, item.source_id)]
-                expected = strong.get(frozenset((anchor, label)), "similar_goal")
-                hits += label in labels and item.relation == expected
+                explicit_relation = explicit.get(frozenset((anchor, label)))
+                expected = explicit_relation or ("similar_goal" if label in labels else None)
+                hits += item.relation == expected
                 totals["returned"] += 1
-                totals["typed_hits"] += (
-                    expected != "similar_goal" and item.relation == expected
-                )
+                totals["explicit_hits"] += item.relation == explicit_relation
                 totals["false_merges"] += (
                     item.relation == "same_artifact" and expected != item.relation
                 )
@@ -89,16 +89,17 @@ def measure(artifacts, groups, strong, vectors=None, *, embedding_only=False):
                     artifacts[anchor].source_url,
                 } and all(entry.value and entry.observed_at for entry in item.evidence)
         per_topic[topic] = round(hits / (len(labels) * 5), 4)
+        total_hits += hits
     samples = len(durations)
     return {
         "queries": samples,
         "labeled_pairs": samples * (samples - 1),
-        "precision_at_5": round(sum(per_topic.values()) / len(per_topic), 4),
+        "precision_at_5": round(total_hits / (samples * 5), 4),
         "coverage_at_5": round(totals["returned"] / (samples * 5), 4),
         "false_merges": totals["false_merges"],
         "traceability": round(totals["traced"] / max(1, totals["returned"]), 4),
-        "explicit_relations_retrieved": totals["typed_hits"],
-        "explicit_relations_labeled": len(strong) * 2,
+        "explicit_relations_retrieved": totals["explicit_hits"],
+        "explicit_relations_labeled": len(explicit) * 2,
         "rank_latency_ms": {
             "p50": round(statistics.median(durations), 3),
             "p95": round(sorted(durations)[math.ceil(samples * 0.95) - 1], 3),
@@ -113,8 +114,8 @@ async def main() -> int:
         "--embeddings", action="store_true", help="include local Ollama comparison"
     )
     args = parser.parse_args()
-    artifacts, groups, strong = load_labels()
-    results = {"keyword": measure(artifacts, groups, strong)}
+    artifacts, groups, explicit = load_labels()
+    results = {"keyword": measure(artifacts, groups, explicit)}
     if args.embeddings:
         settings = embedding_settings()
         if settings is None:
@@ -130,9 +131,9 @@ async def main() -> int:
         results["embedding_batch_ms"] = round((perf_counter() - started) * 1000, 3)
         vectors = dict(zip(artifacts, batch, strict=True))
         results["embedding"] = measure(
-            artifacts, groups, strong, vectors, embedding_only=True
+            artifacts, groups, explicit, vectors, embedding_only=True
         )
-        results["hybrid"] = measure(artifacts, groups, strong, vectors)
+        results["hybrid"] = measure(artifacts, groups, explicit, vectors)
     print(json.dumps(results, indent=2))
     metrics = [value for value in results.values() if isinstance(value, dict)]
     return int(

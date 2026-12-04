@@ -2,9 +2,8 @@
 
 import unittest
 
-from evaluate_relations import load_labels, measure
-
 from app.related import rank
+from evaluate_relations import load_labels, measure
 
 
 class RelatedEvaluationTests(unittest.TestCase):
@@ -18,6 +17,32 @@ class RelatedEvaluationTests(unittest.TestCase):
         self.assertEqual(
             result["explicit_relations_retrieved"], result["explicit_relations_labeled"]
         )
+
+    def test_precision_counts_explicit_cross_topic_relations_per_query(self) -> None:
+        artifacts, _, _ = load_labels()
+        groups = {"implementation": ["rag-code", "forecast-model"], "paper": ["rag-paper"]}
+        names = [name for labels in groups.values() for name in labels]
+        explicit = {frozenset(("rag-code", "rag-paper")): "complementary"}
+
+        result = measure({name: artifacts[name] for name in names}, groups, explicit)
+
+        self.assertEqual(result["precision_at_5"], 0.1333)
+        self.assertEqual(
+            result["precision_at_5_by_topic"], {"implementation": 0.1, "paper": 0.2}
+        )
+        self.assertEqual(result["explicit_relations_retrieved"], 2)
+
+    def test_explicit_similar_goal_labels_count_as_retrieved(self) -> None:
+        artifacts, _, _ = load_labels()
+        names = ("asr-paper", "asr-model")
+        groups = {"english": [names[0]], "japanese": [names[1]]}
+        explicit = {frozenset(names): "similar_goal"}
+        vectors = {name: [1.0, 0.0] for name in names}
+
+        result = measure({name: artifacts[name] for name in names}, groups, explicit, vectors)
+
+        self.assertEqual(result["precision_at_5"], 0.2)
+        self.assertEqual(result["explicit_relations_retrieved"], 2)
 
     def test_identical_embeddings_cannot_imply_the_same_artifact(self) -> None:
         artifacts, _, _ = load_labels()
