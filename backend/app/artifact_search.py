@@ -10,6 +10,7 @@ from app.connectors.artifacts import (
     ArtifactKind,
     ArtifactSearchResult,
     IndexedArtifactSearchResult,
+    IndexedPublicArtifact,
     public_search_query,
 )
 from app.connectors.http import MetadataHTTP, MetadataThrottled, MetadataUnavailable
@@ -63,7 +64,26 @@ async def indexed_artifact_search(
     q: Annotated[str, Query(min_length=2, max_length=200)],
     limit: Annotated[int, Query(ge=1, le=20)] = 10,
 ) -> IndexedArtifactSearchResult:
-    query = _query(q)
+    return await _read_index(kind, _query(q), limit)
+
+
+@router.get(
+    "/api/v1/artifacts/{kind}/indexed/item", response_model=IndexedPublicArtifact
+)
+async def indexed_artifact_item(
+    kind: ArtifactKind, id: Annotated[str, Query(min_length=1, max_length=250)]
+) -> IndexedPublicArtifact:
+    if not id.isprintable():
+        raise HTTPException(status_code=422, detail="Invalid artifact identity")
+    result = await _read_index(kind, id, 1, source_id=id)
+    if not result.items:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    return result.items[0]
+
+
+async def _read_index(
+    kind: ArtifactKind, query: str, limit: int, *, source_id: str | None = None
+) -> IndexedArtifactSearchResult:
     url = database_url()
     if not url:
         raise HTTPException(
@@ -71,7 +91,9 @@ async def indexed_artifact_search(
         )
     try:
         async with await connect(url) as db:
-            return await search_public_index(db, kind, query, limit)
+            return await search_public_index(
+                db, kind, query, limit, source_id=source_id
+            )
     except psycopg.Error as exc:
         raise HTTPException(
             status_code=503, detail="Artifact storage is unavailable"

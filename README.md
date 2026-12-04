@@ -11,7 +11,58 @@
 - Distinguish **identical artifacts** from **similar goals** and **complementary efforts**.
 - Enable opt-in, consent-based developer collaboration.
 
-Initial worldwide focus: **AI agents**, **RAG / knowledge systems**, and **AI agent security**. Japanese/English UI and cross-source indexing are planned, not implemented.
+Initial worldwide focus: **AI agents**, **RAG / knowledge systems**, and **AI agent security**.
+
+## Run the discovery UI
+
+Start the API and populate the PostgreSQL index using the instructions below.
+Then run the Next.js frontend with Node.js 20.9 or later.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000` for English or switch to Japanese. Search all
+indexed sources or filter by artifact type and use the topic shortcuts for
+preset searches. Details use permanent source IDs and expose the original
+links. Select up to three results to compare their source, purpose, maturity,
+license, and dates. Values are shown as unknown when the source omits them.
+The browser tab stores comparison IDs and re-reads the current records from
+the index when opening the comparison.
+
+Set the frontend's server-only `ATLAS_API_BASE_URL` to override
+`http://127.0.0.1:8000`. The frontend checks are `npm run typecheck`,
+`npm run build`, and `npm run test:e2e` with Playwright Chromium.
+Earth at night imagery is credited to [NASA Scientific Visualization Studio](https://svs.gsfc.nasa.gov/30878/).
+
+## Related artifacts
+
+Details pages show source-linked relationship candidates with evidence and review
+status. The candidate ranker combines shared terms and, when configured,
+multilingual embeddings from a local Ollama service. Set `ATLAS_EMBED_MODEL`
+and optionally `ATLAS_EMBED_PORT` (default 11434) for the backend process.
+When inference is unavailable, ranking falls back to keywords. Candidates never
+merge catalog entries. A shared DOI can suggest identity between OpenAlex works,
+and an explicit source link can suggest a complementary artifact.
+
+Use the report link on a candidate to describe an issue for review. An operator
+with database access can record a decision using `atlas review-relation` with
+`--subject SOURCE ID --target SOURCE ID --relation TYPE --status confirmed|rejected
+--note NOTE`. Both records must be currently searchable. Confirming identity
+requires a matching DOI, and confirming a complementary relation requires a
+source link.
+
+From `backend`, run `python tests/evaluate_relations.py` for the deterministic
+offline benchmark, or add `--embeddings` with a configured local model.
+The fixture has 30 synthetic queries across six topics and 870 directed pairs.
+Explicit relation labels take precedence, including across topics. Other pairs
+within the same topic count as `similar_goal`. Overall Precision@5 averages
+over queries, with missing results counted as misses. Validation on real data
+requires human review. The benchmark measures reranking over the full
+synthetic candidate set and reports ranking latency separately from embedding
+batch time. It does not measure database retrieval or end-to-end API latency.
 
 ## Run the API locally
 
