@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ExternalLink, Search } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { requestCatalogItem } from "../lib/browser-api";
 import {
   type CatalogItem,
@@ -22,11 +22,13 @@ export function ItemDetails({
   kind,
   id,
   back,
+  children,
 }: {
   locale: Locale;
   kind: Kind;
   id: string;
   back: string;
+  children: ReactNode;
 }) {
   const [item, setItem] = useState<CatalogItem | "unavailable" | null>();
   const [attempt, setAttempt] = useState(0);
@@ -147,6 +149,7 @@ export function ItemDetails({
               </div>
             )}
           </dl>
+          {children}
         </article>
       )}
     </div>

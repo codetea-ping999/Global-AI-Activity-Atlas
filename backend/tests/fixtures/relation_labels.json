@@ -1,0 +1,72 @@
+{
+  "groups": [
+    {
+      "topic": "retrieval-augmented generation",
+      "records": [
+        ["rag-paper", "research_work", "Retrieval augmented generation for grounded answers", "Combine document retrieval and text generation to answer with citations."],
+        ["rag-duplicate", "research_work", "Document-grounded question answering with citations", "Reprint of a retrieval augmented generation article."],
+        ["rag-code", "repository", "Document retrieval for grounded answers", "Example implementation of https://openalex.org/W1"],
+        ["rag-model", "model", "検索拡張生成向け文書検索モデル", "質問に関連する文書を取得し、回答の根拠を提供する。"],
+        ["rag-data", "dataset", "Citation-grounded question answering benchmark", "Test whether retrieved passages support generated answers."]
+      ]
+    },
+    {
+      "topic": "speech recognition",
+      "records": [
+        ["asr-paper", "research_work", "Robust automatic speech recognition in noise", "Transcribe spoken audio into text despite background noise."],
+        ["asr-code", "repository", "Speech recognition decoding toolkit", "Automatic transcription from recorded audio in multiple languages."],
+        ["asr-model", "model", "雑音環境に対応する音声認識モデル", "音声を文字列に変換する日本語の自動文字起こし。"],
+        ["asr-data", "dataset", "Noisy speech transcription corpus", "Paired microphone recordings and verified text transcripts."],
+        ["asr-demo", "space", "ブラウザで音声の文字起こし", "録音から発話内容をテキストとして取得する。"]
+      ]
+    },
+    {
+      "topic": "document layout and OCR",
+      "records": [
+        ["ocr-paper", "research_work", "Optical character recognition for scanned forms", "Extract fields and printed text from document images."],
+        ["ocr-code", "repository", "OCR document layout extraction tools", "Read text and tables from scanned PDFs."],
+        ["ocr-model", "model", "帳票の光学文字認識モデル", "スキャン画像から項目名や印刷された文字を抽出する。"],
+        ["ocr-data", "dataset", "Scanned forms with text boxes", "Page images with verified character recognition and text-region annotations."],
+        ["ocr-demo", "space", "スキャンした帳票の文字を抽出", "アップロードした文書画像を OCR にかける。"]
+      ]
+    },
+    {
+      "topic": "image generation",
+      "records": [
+        ["image-paper", "research_work", "Text-conditioned diffusion for image synthesis", "Generate images from natural language prompts."],
+        ["image-code", "repository", "Diffusion image generation sampler", "Text prompt to picture inference for trained diffusion models."],
+        ["image-model", "model", "文章から画像を生成する拡散モデル", "自然言語の指示で写真やイラストを合成する。"],
+        ["image-data", "dataset", "Image caption pairs for diffusion training", "Photographs paired with descriptive prompts for text-to-image synthesis."],
+        ["image-demo", "space", "テキストからイラストを生成", "入力したプロンプトから拡散モデルで画像を生成する。"]
+      ]
+    },
+    {
+      "topic": "time-series forecasting",
+      "records": [
+        ["forecast-paper", "research_work", "Probabilistic time series forecasting for energy demand", "Predict future demand with calibrated prediction intervals."],
+        ["forecast-code", "repository", "Time series forecast quantile toolkit", "Fit and score energy consumption predictions."],
+        ["forecast-model", "model", "電力需要の確率的な時系列予測モデル", "消費電力の将来値と予測区間を算出する。"],
+        ["forecast-data", "dataset", "Hourly energy demand benchmark", "Historical load observations for time series demand forecasting."],
+        ["forecast-demo", "space", "電力消費を予測するダッシュボード", "時間別の使用量から将来の電力需要を予測する。"]
+      ]
+    },
+    {
+      "topic": "machine translation",
+      "records": [
+        ["mt-paper", "research_work", "Machine translation with parallel bilingual sentences", "Train models to translate text between Japanese and English."],
+        ["mt-code", "repository", "Neural machine translation inference tools", "Generate Japanese translations from English sentence input."],
+        ["mt-model", "model", "日英のニューラル機械翻訳モデル", "英語の文章を自然な日本語に、日本語を英語に訳す。"],
+        ["mt-data", "dataset", "Japanese English parallel translation corpus", "Japanese and English bilingual sentence pairs with manual translations."],
+        ["mt-demo", "space", "ブラウザで英語と日本語を相互翻訳", "入力された文を翻訳して対訳を表示する。"]
+      ]
+    }
+  ],
+  "explicit_relations": [
+    ["rag-paper", "rag-duplicate", "same_artifact"],
+    ["rag-paper", "rag-code", "complementary"]
+  ],
+  "dois": {
+    "rag-paper": "https://doi.org/10.1000/atlas-fixture",
+    "rag-duplicate": "https://doi.org/10.1000/ATLAS-FIXTURE"
+  }
+}

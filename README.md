@@ -37,6 +37,31 @@ Set the frontend's server-only `ATLAS_API_BASE_URL` to override
 `npm run build`, and `npm run test:e2e` with Playwright Chromium.
 Earth at night imagery is credited to [NASA Scientific Visualization Studio](https://svs.gsfc.nasa.gov/30878/).
 
+## Related artifacts
+
+Details pages show source-linked relationship candidates with evidence and review
+status. The candidate ranker combines shared terms and, when configured,
+multilingual embeddings from a local Ollama service. Set `ATLAS_EMBED_MODEL`
+and optionally `ATLAS_EMBED_PORT` (default 11434) for the backend process.
+When inference is unavailable, ranking falls back to keywords. Candidates never
+merge catalog entries. A shared DOI can suggest identity between OpenAlex works,
+and an explicit source link can suggest a complementary artifact.
+
+Use the report link on a candidate to describe an issue for review. An operator
+with database access can record a decision using `atlas review-relation` with
+`--subject SOURCE ID --target SOURCE ID --relation TYPE --status confirmed|rejected
+--note NOTE`. Both records must be currently searchable. Confirming identity
+requires a matching DOI, and confirming a complementary relation requires a
+source link.
+
+From `backend`, run `python tests/evaluate_relations.py` for the deterministic
+offline benchmark, or add `--embeddings` with a configured local model.
+The fixture has 30 synthetic queries across six topics and 870 directed pairs.
+Topic membership supplies relevance labels, so these measurements do not replace
+human review of real data. The benchmark measures reranking over the full
+synthetic candidate set and reports ranking latency separately from embedding
+batch time. It does not measure database retrieval or end-to-end API latency.
+
 ## Run the API locally
 
 Requirements: Python 3.12+

@@ -17,6 +17,7 @@ from app.connectors.openalex import (
     UpstreamUnavailable,
 )
 from app.database import connect, database_url
+from app.related_store import router as related_router
 from app.stored_research import (
     IndexedResearchSearchResult,
     IndexedResearchWork,
@@ -27,6 +28,7 @@ from app.stored_research import (
 
 app = FastAPI(title="Global AI Activity Atlas API", version="0.1.0")
 app.include_router(artifact_router)
+app.include_router(related_router)
 
 
 async def get_openalex_client() -> AsyncIterator[OpenAlexClient]:
