@@ -6,9 +6,9 @@ const config: NextConfig = {
     return [{ source: "/", destination: "/en", permanent: false }];
   },
   async rewrites() {
+    if (process.env.ATLAS_PROFILES_ENABLED !== "1") return [];
     const upstream = atlasApiBase.replace(/\/$/u, "");
-    const catalog = ["/api/v1/catalog/visibility"];
-    const profiles = [
+    const paths = [
       "/api/v1/auth/github/start",
       "/api/v1/auth/github/callback",
       "/api/v1/auth/logout",
@@ -18,10 +18,6 @@ const config: NextConfig = {
       "/api/v1/profiles/me/claims",
       "/api/v1/profiles/me/claims/:claimId",
     ];
-    const paths =
-      process.env.ATLAS_PROFILES_ENABLED === "1"
-        ? [...catalog, ...profiles]
-        : catalog;
     return paths.map((source) => ({ source, destination: upstream + source }));
   },
 };
