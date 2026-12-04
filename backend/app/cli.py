@@ -10,6 +10,7 @@ from datetime import date
 import httpx
 import psycopg
 
+from app.catalog_listing import hold_listing, release_listing, valid_listing_id
 from app.connectors.artifacts import ARTIFACT_KINDS
 from app.connectors.http import MetadataThrottled, MetadataUnavailable
 from app.connectors.openalex import OPENALEX_API, OpenAlexClient
@@ -19,6 +20,13 @@ from app.ingestion import IngestionConfigurationError, ingest_openalex
 from app.public_catalog import purge_expired_public, refresh_public_catalog
 from app.related import SOURCES
 from app.related_store import review_relation
+from app.status import read_catalog_status
+from app.telemetry import (
+    TelemetryConfigurationError,
+    bind_metrics,
+    ingestion_run,
+    telemetry_runtime,
+)
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -29,6 +37,21 @@ async def _run(args: argparse.Namespace) -> int:
         async with await connect(url) as db:
             await migrate(db)
         print("Atlas schema is up to date")
+        return 0
+    if args.command == "status":
+        async with await connect(url) as db:
+            current = await read_catalog_status(db)
+        print(current.model_dump_json(indent=2))
+        return 0
+    if args.command in {"hold-listing", "release-listing"}:
+        async with await connect(url) as db:
+            if args.command == "hold-listing":
+                removed = await hold_listing(db, args.source, args.source_id)
+                result = {"held": True, "removed_from_index": removed}
+            else:
+                released = await release_listing(db, args.source, args.source_id)
+                result = {"held": False, "released": released}
+        print(json.dumps(result))
         return 0
     if args.command == "purge-public":
         async with await connect(url) as db:
@@ -96,6 +119,20 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="apply PostgreSQL migrations")
     commands.add_parser(
+        "status", help="show aggregate source freshness and last OpenAlex sync"
+    )
+    dashboard = commands.add_parser(
+        "status-dashboard", help="serve the catalog status page on 127.0.0.1"
+    )
+    dashboard.add_argument("--port", type=int, default=8041)
+    for name, help_text in (
+        ("hold-listing", "remove an artifact and prevent automatic republication"),
+        ("release-listing", "allow a future refresh to index an artifact again"),
+    ):
+        listing = commands.add_parser(name, help=help_text)
+        listing.add_argument("source", choices=SOURCES)
+        listing.add_argument("source_id")
+    commands.add_parser(
         "purge-public", help="delete expired public metadata and its evidence"
     )
     public = commands.add_parser(
@@ -132,9 +169,50 @@ def main() -> int:
         action="store_true",
         help="replay an unfinished window from its start",
     )
+    args = parser.parse_args()
+    if args.command == "status-dashboard" and not 1 <= args.port <= 65535:
+        dashboard.error("--port must be between 1 and 65535")
+    if args.command in {"hold-listing", "release-listing"} and not valid_listing_id(
+        args.source, args.source_id
+    ):
+        parser.error("use the exact source_id returned by the selected provider")
     try:
-        return asyncio.run(_run(parser.parse_args()))
-    except IngestionConfigurationError as exc:
+        if args.command == "status-dashboard":
+            if not database_url():
+                raise IngestionConfigurationError("set ATLAS_DATABASE_URL")
+            import uvicorn
+
+            uvicorn.run(
+                "app.status_dashboard:app",
+                host="127.0.0.1",
+                port=args.port,
+                access_log=False,
+                proxy_headers=False,
+            )
+            return 0
+        if args.command in {"ingest-public", "ingest-openalex"}:
+            source = (
+                "openalex"
+                if args.command == "ingest-openalex"
+                else ("github" if args.kind == "repository" else "huggingface")
+            )
+            with (
+                telemetry_runtime("ingestion") as metrics,
+                bind_metrics(metrics),
+                ingestion_run(source) as finish,
+            ):
+                try:
+                    result = asyncio.run(_run(args))
+                except MetadataThrottled:
+                    finish("throttled")
+                    raise
+                except Exception:
+                    finish("failed")
+                    raise
+                finish("completed" if result == 0 else "failed")
+                return result
+        return asyncio.run(_run(args))
+    except (IngestionConfigurationError, TelemetryConfigurationError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except MetadataThrottled as exc:

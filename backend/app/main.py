@@ -1,13 +1,17 @@
 """Read-only research discovery and stored evidence API."""
 
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from os import environ
 from typing import Annotated
 
 import httpx
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from app.artifact_search import router as artifact_router
+from app.catalog_listing import held_live_ids
 from app.connectors.artifacts import public_search_query
 from app.connectors.openalex import (
     OPENALEX_API,
@@ -25,17 +29,46 @@ from app.stored_research import (
     read_work,
     search_index,
 )
+from app.telemetry import RequestMetrics, telemetry_runtime
 
-app = FastAPI(title="Global AI Activity Atlas API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(instance: FastAPI) -> AsyncIterator[None]:
+    with telemetry_runtime("api") as metrics:
+        instance.state.atlas_metrics = metrics
+        try:
+            yield
+        finally:
+            del instance.state.atlas_metrics
+
+
+app = FastAPI(
+    title="Global AI Activity Atlas API", version="0.1.0", lifespan=lifespan
+)
+app.add_middleware(RequestMetrics)
 app.include_router(artifact_router)
 app.include_router(related_router)
 
 
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, _exc: Exception) -> JSONResponse:
+    request_id = getattr(request.state, "atlas_request_id", None)
+    return JSONResponse(
+        {"detail": "Internal server error"},
+        status_code=500,
+        headers={"X-Request-ID": request_id} if request_id else None,
+    )
+
+
 async def get_openalex_client() -> AsyncIterator[OpenAlexClient]:
+    headers = {"User-Agent": "Global-AI-Activity-Atlas/0.1 (research discovery)"}
+    key = environ.get("OPENALEX_API_KEY")
+    if key and all(33 <= ord(char) <= 126 for char in key):
+        headers["Authorization"] = f"Bearer {key}"
     async with httpx.AsyncClient(
         base_url=OPENALEX_API,
         timeout=httpx.Timeout(10.0),
-        headers={"User-Agent": "Global-AI-Activity-Atlas/0.1 (research discovery)"},
+        headers=headers,
         follow_redirects=False,
     ) as client:
         yield OpenAlexClient(client)
@@ -55,9 +88,16 @@ async def research_search(
     if not q.strip():
         raise HTTPException(status_code=422, detail="Query cannot be blank")
     try:
-        return await connector.search_works(q.strip(), limit)
+        result = await connector.search_works(q.strip(), limit)
+        blocked = await held_live_ids("openalex", [item.source_id for item in result.items])
+        result.items = [item for item in result.items if item.source_id not in blocked]
+        return result
     except UpstreamUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503, detail="Research storage is unavailable"
+        ) from exc
 
 
 @app.get("/api/v1/research/stored/{source_id}", response_model=StoredResearchWork)

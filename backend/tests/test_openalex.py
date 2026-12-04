@@ -6,6 +6,7 @@ from datetime import date
 from unittest.mock import AsyncMock, Mock
 
 import httpx
+
 from app.connectors.openalex import OpenAlexClient, SyncError, UpstreamUnavailable
 
 

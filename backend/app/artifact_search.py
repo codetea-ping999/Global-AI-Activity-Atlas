@@ -6,6 +6,7 @@ from typing import Annotated
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.catalog_listing import held_live_ids
 from app.connectors.artifacts import (
     ArtifactKind,
     ArtifactSearchResult,
@@ -42,7 +43,12 @@ async def artifact_search(
 ) -> ArtifactSearchResult:
     query = _query(q)
     try:
-        return await search_public(http, kind, query, limit)
+        result = await search_public(http, kind, query, limit)
+        blocked = await held_live_ids(
+            result.source, [item.source_id for item in result.items]
+        )
+        result.items = [item for item in result.items if item.source_id not in blocked]
+        return result
     except MetadataThrottled as exc:
         raise HTTPException(
             status_code=503,

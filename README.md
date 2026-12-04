@@ -90,6 +90,16 @@ Artifact search uses anonymous requests and does not require PostgreSQL. Each ca
 provider page. Throttled calls return HTTP 503 with `Retry-After`; unusable provider responses
 return HTTP 502. See the [public-data source policy](docs/source-policy.md#github-and-hugging-face-artifact-search).
 
+## Operations and release checks
+
+Run `atlas status` for aggregate source freshness, or `atlas status-dashboard`
+for a local-only browser view. Operators can remove a source record and keep
+refreshes from restoring it with `atlas hold-listing SOURCE SOURCE_ID`; see the
+[correction and takedown procedure](docs/operations.md#handle-a-correction-or-takedown).
+The [operations guide](docs/operations.md) documents dependency and build checks,
+load measurements, telemetry, scheduled maintenance, and rollback. Production
+deployment remains gated on separate provider, privacy, and staging review.
+
 ## Store OpenAlex updates
 
 Use PostgreSQL 15 or newer and set `ATLAS_DATABASE_URL` to a connection for a dedicated Atlas database.
