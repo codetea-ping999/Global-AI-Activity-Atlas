@@ -109,7 +109,8 @@ async def _candidate_rows(
                 CROSS JOIN LATERAL (
                     SELECT id FROM artifacts a
                     WHERE {_VISIBLE} AND source = p.source AND id <> %(anchor)s
-                          AND coalesce(index_text, title) LIKE ANY(%(japanese)s::text[])
+                          AND normalize(coalesce(index_text, title), NFKC)
+                              LIKE ANY(%(japanese)s::text[])
                     ORDER BY observed_at DESC, id LIMIT 8
                 ) pick
             ), recent AS (
