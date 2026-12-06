@@ -53,7 +53,7 @@ jobs:
         env:
           ATLAS_TEST_DATABASE_URL: postgresql://postgres:atlas-test-only@127.0.0.1:5432/postgres
           PYTHONPATH: .
-        run: uv run --locked python tests/load_index.py --per-route 20 --concurrency 4
+        run: uv run --locked python tests/load_index.py --scale 2 --per-route 20 --concurrency 4
       - name: Audit locked production dependencies
         run: |
           uv export --locked --no-dev --no-emit-project --format requirements.txt -o "$RUNNER_TEMP/atlas-requirements.txt"
