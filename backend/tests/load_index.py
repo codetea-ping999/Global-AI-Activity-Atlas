@@ -34,13 +34,13 @@ _ROUTES = {
 }
 
 
-async def _seed(url: str) -> None:
+async def _seed(url: str, scale: int) -> None:
     papers = [
         {
             **work(f"W{number}", f"{_QUERY} paper {number}"),
             "doi": f"https://doi.org/10.1000/atlas-fixture-{number}",
         }
-        for number in range(1, 49)
+        for number in range(1, 48 * scale + 1)
     ]
     repositories = [
         PublicArtifact(
@@ -53,18 +53,25 @@ async def _seed(url: str) -> None:
             licenses=[],
             tags=[],
         )
-        for number in range(1, 17)
+        for number in range(1, 16 * scale + 1)
     ]
+    def paper_page(request: httpx.Request) -> httpx.Response:
+        cursor = request.url.params["cursor"]
+        offset = 0 if cursor == "*" else int(cursor)
+        end = offset + 48
+        following = str(end) if end < len(papers) else None
+        return page(*papers[offset:end], following=following)
+
     async with (
         await connect(url) as db,
         httpx.AsyncClient(
             base_url=OPENALEX_API,
-            transport=httpx.MockTransport(lambda _: page(*papers)),
+            transport=httpx.MockTransport(paper_page),
         ) as http,
     ):
         await migrate(db)
         result = await ingest_openalex(
-            db, OpenAlexClient(http), query=_QUERY, since=START, through=END
+            db, OpenAlexClient(http), query=_QUERY, since=START, through=END, max_pages=scale
         )
         if result.status != "completed" or result.records_seen != len(papers):
             raise RuntimeError(
@@ -156,7 +163,6 @@ async def _exercise(url: str, per_route: int, concurrency: int) -> dict:
                 },
             }
         return {
-            "fixture_artifacts": 64,
             "concurrency": concurrency,
             "requests": len(samples),
             "recorded_requests": observed,
@@ -168,15 +174,16 @@ async def _exercise(url: str, per_route: int, concurrency: int) -> dict:
         provider.shutdown()
 
 
-async def _run(database: str, per_route: int, concurrency: int) -> dict:
+async def _run(database: str, per_route: int, concurrency: int, scale: int) -> dict:
     schema = f"atlas_load_{uuid4().hex}"
     identifier = sql.Identifier(schema)
     url = make_conninfo(database, options=f"-c search_path={schema}")
     async with await connect(database) as admin:
         await admin.execute(sql.SQL("CREATE SCHEMA {}").format(identifier))
         try:
-            await _seed(url)
-            return await _exercise(url, per_route, concurrency)
+            await _seed(url, scale)
+            result = await _exercise(url, per_route, concurrency)
+            return {"fixture_artifacts": 64 * scale, **result}
         finally:
             await admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(identifier))
 
@@ -185,13 +192,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--per-route", type=int, default=100)
     parser.add_argument("--concurrency", type=int, default=8)
+    parser.add_argument("--scale", type=int, default=1, choices=range(1, 101), metavar="1–100",
+                        help="seed 64 artifacts per scale unit")
     args = parser.parse_args()
     if not (1 <= args.per_route <= 1000 and 1 <= args.concurrency <= 24):
         parser.error("set --per-route to 1–1000 and --concurrency to 1–24")
     database = os.environ.get("ATLAS_TEST_DATABASE_URL")
     if not database:
         parser.error("set ATLAS_TEST_DATABASE_URL to a disposable PostgreSQL database")
-    result = asyncio.run(_run(database, args.per_route, args.concurrency))
+    result = asyncio.run(_run(database, args.per_route, args.concurrency, args.scale))
     print(json.dumps(result, indent=2))
     return int(
         result["failures"] != 0 or result["recorded_requests"] != result["requests"]

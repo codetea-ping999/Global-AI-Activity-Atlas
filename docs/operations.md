@@ -198,7 +198,8 @@ From `backend`, use the disposable database already configured in
 PYTHONPATH=. uv run --locked python tests/load_index.py --per-route 100 --concurrency 8
 ```
 
-The command seeds 64 synthetic artifacts in an isolated schema, exercises
+The command defaults to 64 synthetic artifacts. Use `--scale 100` to seed
+6,400 in the disposable database. It exercises
 indexed research, repositories and relationship suggestions, then removes
 the schema. It emits request counts, failures, throughput and p50/p95/p99
 per route as JSON. It exits nonzero on a failed or empty response, or when
