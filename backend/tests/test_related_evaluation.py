@@ -2,8 +2,9 @@
 
 import unittest
 
-from app.related import rank
 from evaluate_relations import load_labels, measure
+
+from app.related import rank
 
 
 class RelatedEvaluationTests(unittest.TestCase):
