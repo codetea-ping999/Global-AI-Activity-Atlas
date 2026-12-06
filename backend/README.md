@@ -72,3 +72,15 @@ retrieval of explicit relations, local model batch time, and ranking p50/p95.
 The fixture measures ranking over a fixed synthetic pool. Production retrieval
 recall and end-to-end API latency need separate measurements on the deployed
 index. The offline keyword safety check also runs via the backend test suite.
+
+A local run with `qwen3-embedding:0.6b` measured the following on this fixture:
+
+| Ranking mode | Precision@5 | Coverage@5 | False identity suggestions |
+| --- | ---: | ---: | ---: |
+| Keyword | 0.32 | 0.4533 | 0 |
+| Embedding only | 0.72 | 0.9867 | 0 |
+| Hybrid | 0.72 | 0.9867 | 0 |
+
+All three modes found all four directed explicit relations and reported 100%
+traceability. The local embedding batch took 1.63 seconds. That time is
+separate from ranking time and will vary by host and model warm-up.
