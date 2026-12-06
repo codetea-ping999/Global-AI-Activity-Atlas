@@ -47,6 +47,8 @@ jobs:
         env:
           ATLAS_TEST_DATABASE_URL: postgresql://postgres:atlas-test-only@127.0.0.1:5432/postgres
         run: uv run --locked python -m unittest discover -s tests -v
+      - name: Evaluate related results on the labeled corpus
+        run: uv run --locked python tests/evaluate_relations.py
       - name: Exercise concurrent index reads
         env:
           ATLAS_TEST_DATABASE_URL: postgresql://postgres:atlas-test-only@127.0.0.1:5432/postgres
