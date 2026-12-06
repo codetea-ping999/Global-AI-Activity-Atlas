@@ -57,8 +57,10 @@ source link.
 From `backend`, run `python tests/evaluate_relations.py` for the deterministic
 offline benchmark, or add `--embeddings` with a configured local model.
 The fixture has 30 synthetic queries across six topics and 870 directed pairs.
-Topic membership supplies relevance labels, so these measurements do not replace
-human review of real data. The benchmark measures reranking over the full
+Explicit relation labels take precedence, including across topics. Other pairs
+within the same topic count as `similar_goal`. Overall Precision@5 averages
+over queries, with missing results counted as misses. Validation on real data
+requires human review. The benchmark measures reranking over the full
 synthetic candidate set and reports ranking latency separately from embedding
 batch time. It does not measure database retrieval or end-to-end API latency.
 
