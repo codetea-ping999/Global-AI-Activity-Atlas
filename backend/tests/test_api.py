@@ -4,13 +4,14 @@ import os
 import unittest
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 from app.connectors.openalex import (
     ResearchSearchResult,
     ResearchWork,
     UpstreamUnavailable,
 )
 from app.main import app, get_openalex_client
-from fastapi.testclient import TestClient
 
 
 class FakeOpenAlex:

@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from app.telemetry import provider_request
+
 OPENALEX_API = "https://api.openalex.org"
 WORK_ID = re.compile(r"W[1-9][0-9]{0,29}")
 _SELECT = "id,display_name,publication_date,doi,primary_location,updated_date"
@@ -73,14 +75,16 @@ class OpenAlexClient:
 
     async def search_works(self, query: str, limit: int = 10) -> ResearchSearchResult:
         try:
-            response = await self._client.get(
-                "/works",
-                params={
-                    "search": query,
-                    "per-page": limit,
-                    "select": _SELECT,
-                },
-            )
+            with provider_request("openalex") as observe_status:
+                response = await self._client.get(
+                    "/works",
+                    params={
+                        "search": query,
+                        "per-page": limit,
+                        "select": _SELECT,
+                    },
+                )
+                observe_status(response.status_code)
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -152,7 +156,9 @@ class OpenAlexClient:
         for attempt in range(_ATTEMPTS):
             delay = 2**attempt
             try:
-                response = await self._client.get("/works", params=params)
+                with provider_request("openalex") as observe_status:
+                    response = await self._client.get("/works", params=params)
+                    observe_status(response.status_code)
             except httpx.TransportError:
                 error = "network_error"
             else:

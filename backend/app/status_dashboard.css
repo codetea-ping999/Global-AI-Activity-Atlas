@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light;
+  --canvas: #f2f4f3;
+  --surface: #fff;
+  --ink: #142324;
+  --muted: #4e6060;
+  --line: #d7dfdc;
+  --deep: #112827;
+  --accent: #c7f3bb;
+  --focus: #146d55;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 1rem/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+h1, h2, h3, p, dl, dd { margin: 0; }
+h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.15; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+.frame { width: min(68rem, 100%); margin-inline: auto; padding-inline: 1rem; }
+.masthead { background: var(--deep); color: #fff; font-weight: 650; padding-block: 1rem; }
+main { padding-block: 2rem; }
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+button {
+  padding: 0.5rem 1rem;
+  min-height: 2.75rem;
+  background: var(--accent);
+  color: var(--deep);
+  border: 1px solid var(--focus);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+button:hover { background: #b7e8aa; }
+button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.checked, .note, .muted, dt, h3 span { color: var(--muted); }
+.checked, .note { font-size: 0.875rem; }
+.checked { margin-block: 0.5rem 1.5rem; }
+.sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+h3 span { display: block; font-size: 0.875rem; font-weight: 500; }
+.stats, .sync {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: 0.75rem;
+}
+.stats dd { color: var(--deep); font-size: 1.375rem; font-weight: 650; overflow-wrap: anywhere; }
+dt, .age { font-size: 0.8125rem; }
+dd, time { font-variant-numeric: tabular-nums; }
+.observed { border-top: 1px solid var(--line); padding-top: 0.75rem; font-size: 0.875rem; }
+.age { display: inline-block; margin-left: 0.25rem; color: var(--muted); }
+.sync-panel, .notice { margin-top: 1.5rem; }
+.sync { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin-bottom: 0; }
+.sync-panel .muted { margin-top: 0.5rem; }
+.state { font-weight: 650; }
+.state.completed { color: #146249; }
+.state.failed { color: #a12734; }

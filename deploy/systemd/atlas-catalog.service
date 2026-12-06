@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the Global AI Activity Atlas catalog
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=atlas
+WorkingDirectory=/opt/atlas
+EnvironmentFile=/etc/atlas/catalog.env
+ExecStart=/opt/atlas/.venv/bin/atlas maintain-catalog --plan /etc/atlas/catalog.toml

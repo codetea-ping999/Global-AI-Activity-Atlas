@@ -1,4 +1,4 @@
-"""Shared anonymous transport for interactive discovery."""
+"""Shared anonymous transport for interactive discovery and catalog refresh."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -21,10 +21,10 @@ async def metadata_http(kind: ArtifactKind) -> AsyncIterator[MetadataHTTP]:
         "Accept-Encoding": "identity",
     }
     if kind == "repository":
-        base_url, budget = github.API_URL, _GITHUB_BUDGET
+        provider, base_url, budget = "github", github.API_URL, _GITHUB_BUDGET
         headers.update(github.API_HEADERS)
     else:
-        base_url, budget = huggingface.API_URL, _HUB_BUDGET
+        provider, base_url, budget = "huggingface", huggingface.API_URL, _HUB_BUDGET
     async with httpx.AsyncClient(
         base_url=base_url,
         timeout=httpx.Timeout(5.0),
@@ -32,7 +32,7 @@ async def metadata_http(kind: ArtifactKind) -> AsyncIterator[MetadataHTTP]:
         trust_env=False,
         follow_redirects=False,
     ) as client:
-        yield MetadataHTTP(client, budget)
+        yield MetadataHTTP(client, budget, provider=provider)
 
 
 async def search_public(

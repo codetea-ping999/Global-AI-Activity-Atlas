@@ -66,6 +66,25 @@ outages. These expiry rules apply to GitHub and Hugging Face only.
 A separate CLI process has its own local quota windows. Coordinate schedules
 and request budgets when refreshes and live search share an egress address.
 
+The database-backed catalog is required when operating public search endpoints:
+all API instances must use the same database so operator holds are honored.
+
+### Correction and takedown requests
+
+An operator can place a provider identity on hold with `atlas hold-listing
+SOURCE SOURCE_ID`. This deletes the indexed artifact and its evidence and prevents
+subsequent ingestion from restoring it. The hold also filters that identity from
+live provider results when the API is configured with the shared catalog database.
+`atlas release-listing SOURCE SOURCE_ID` removes a hold after the correction has
+been verified against the source. Record the request and decision in an operator
+ticket; do not store correspondence or personal details in Atlas. See the
+[operator procedure](operations.md#handle-a-correction-or-takedown).
+
+The search API accepts query text, not a source URL. Connectors use fixed HTTPS
+provider hosts, validate returned identifiers before constructing canonical
+links, and do not follow redirects or fetch user-supplied links. The API does
+not crawl README files, model cards, dataset contents, weights, or Space code.
+
 ## OpenAlex update feed
 
 The ingester uses OpenAlex's [sync API](https://help.openalex.org/access/sync/) for an explicitly
@@ -77,3 +96,12 @@ Requests with a throttling response honor a short `Retry-After`; a longer cooldo
 run at its last committed page. The API includes pulled works so a pull can be reflected in the
 stored lookup. OpenAlex notes that records removed or merged away can disappear from filtered
 results. A broader mirror needs periodic ID reconciliation against a provider snapshot.
+
+## Release and deployment boundary
+
+The automated workflow covers code and dependency checks, but does not determine
+whether Atlas may publish a source's data or a developer's profile. Before public
+deployment, an operator must review current provider terms and applicable privacy
+requirements, assign responsibility for correction and takedown requests, and
+record staging load results. This project has no production deployment job.
+Follow the [release and rollback runbook](operations.md#before-public-deployment).

@@ -10,6 +10,7 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
+from app.catalog_listing import held_ids, lock_ingestion
 from app.connectors.openalex import OpenAlexClient, SyncError, UpdatedWork
 
 _ARTIFACT_NAMESPACE = UUID("65efbe41-18cb-50db-beab-8a1047d88bc8")
@@ -184,8 +185,17 @@ async def _ingest_pages(
                 raise SyncError("repeated_cursor")
             async with db.transaction():
                 observed_at = datetime.now(UTC)
+                blocked: set[str] = set()
+                if page.items:
+                    await lock_ingestion(db)
+                    blocked = await held_ids(
+                        db,
+                        _SOURCE,
+                        [update.work.source_id for update in page.items],
+                    )
                 for update in sorted(page.items, key=lambda item: item.work.source_id):
-                    await _upsert_work(db, update, observed_at)
+                    if update.work.source_id not in blocked:
+                        await _upsert_work(db, update, observed_at)
                 status = (
                     "completed"
                     if page.next_cursor is None

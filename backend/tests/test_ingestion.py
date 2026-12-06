@@ -1,5 +1,6 @@
 """Exercise real PostgreSQL transactions with synthetic OpenAlex pages."""
 
+import asyncio
 import os
 import unittest
 from datetime import UTC, date, datetime, timedelta
@@ -10,18 +11,21 @@ import httpx
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from app.artifact_search import artifact_search
+from app.catalog_listing import hold_listing, release_listing
 from app.connectors.artifacts import ArtifactSearchResult, PublicArtifact
 from app.connectors.http import MetadataHTTP, RequestBudget
 from app.connectors.openalex import OPENALEX_API, OpenAlexClient
 from app.database import connect, migrate
 from app.ingestion import IngestionConfigurationError, ingest_openalex
-from app.main import app
+from app.main import app, research_search
 from app.public_catalog import (
     purge_expired_public,
     refresh_public_catalog,
     save_public_page,
 )
 from app.related_store import review_relation
+from app.status_dashboard import app as status_app
 from app.stored_research import read_work
 
 TEST_URL = os.environ.get("ATLAS_TEST_DATABASE_URL")
@@ -73,6 +77,128 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.db.close)
         await migrate(self.db)
         await migrate(self.db)
+
+    async def test_status_dashboard_shows_aggregates_without_source_content(self) -> None:
+        with patch.dict(os.environ, {"ATLAS_DATABASE_URL": self.url}):
+            async with httpx.AsyncClient(
+                base_url="http://127.0.0.1:8041",
+                transport=httpx.ASGITransport(app=status_app),
+            ) as client:
+                empty = await client.get("/")
+                self.assertEqual(empty.status_code, 200)
+                self.assertIn("No OpenAlex sync has run.", empty.text)
+                self.assertEqual(empty.text.count("No observations"), 5)
+                async with httpx.AsyncClient(
+                    base_url=OPENALEX_API,
+                    transport=httpx.MockTransport(
+                        lambda _: page(work("W1", "Private fixture title"))
+                    ),
+                ) as provider:
+                    await ingest_openalex(
+                        self.db,
+                        OpenAlexClient(provider),
+                        query="private fixture query",
+                        since=START,
+                        through=END,
+                    )
+                refreshed = await client.get("/")
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertIn("Completed", refreshed.text)
+        self.assertEqual(refreshed.headers["cache-control"], "no-store")
+        self.assertIn("<dt>Searchable</dt><dd>1</dd>", refreshed.text)
+        self.assertNotIn("Private fixture title", refreshed.text)
+        self.assertNotIn("private fixture query", refreshed.text)
+        self.assertNotIn(self.url, refreshed.text)
+
+    async def test_listing_hold_deletes_data_and_prevents_refresh_until_released(self) -> None:
+        async with httpx.AsyncClient(
+            base_url=OPENALEX_API,
+            transport=httpx.MockTransport(lambda _: page(work("W1", "Fixture"))),
+        ) as provider:
+            first = await ingest_openalex(
+                self.db, OpenAlexClient(provider), query=QUERY, since=START, through=END
+            )
+            self.assertEqual(first.status, "completed")
+            self.assertIsNotNone(await read_work(self.db, "W1"))
+            self.assertTrue(await hold_listing(self.db, "openalex", "W1"))
+            self.assertFalse(await hold_listing(self.db, "openalex", "W1"))
+            self.assertIsNone(await read_work(self.db, "W1"))
+            replay = await ingest_openalex(
+                self.db, OpenAlexClient(provider), query="another query", since=START, through=END
+            )
+        self.assertEqual(replay.status, "completed")
+        self.assertIsNone(await read_work(self.db, "W1"))
+        self.assertTrue(await release_listing(self.db, "openalex", "W1"))
+        self.assertFalse(await release_listing(self.db, "openalex", "W1"))
+
+    async def test_listing_hold_serializes_with_public_refresh(self) -> None:
+        item = PublicArtifact(
+            source="github",
+            kind="repository",
+            source_id="4321",
+            title="sample/example",
+            source_url="https://github.com/sample/example",
+            licenses=["MIT"],
+            tags=[],
+        )
+        page = ArtifactSearchResult(
+            query="example", source="github", kind="repository", items=[item]
+        )
+        async with await connect(self.url) as worker, asyncio.TaskGroup() as tasks:
+            async with self.db.transaction():
+                self.assertFalse(await hold_listing(self.db, "github", "4321"))
+                refresh = tasks.create_task(
+                    save_public_page(worker, page, datetime.now(UTC))
+                )
+                async with asyncio.timeout(5):
+                    while True:
+                        locks = await self.db.execute(
+                            """SELECT 1 FROM pg_locks
+                               WHERE pid = %s AND locktype = 'advisory' AND NOT granted""",
+                            (worker.info.backend_pid,),
+                        )
+                        if await locks.fetchone():
+                            break
+                        await asyncio.sleep(0.01)
+            outcome = await refresh
+        self.assertEqual((outcome.seen, outcome.indexed), (1, 0))
+        self.assertEqual(await self.count("artifacts"), 0)
+
+    async def test_listing_holds_filter_live_provider_search_results(self) -> None:
+        await hold_listing(self.db, "openalex", "W1")
+        await hold_listing(self.db, "huggingface", "model:sample/example")
+        with patch.dict(os.environ, {"ATLAS_DATABASE_URL": self.url}):
+            async with httpx.AsyncClient(
+                base_url=OPENALEX_API,
+                transport=httpx.MockTransport(
+                    lambda _: page(work("W1", "Held"), work("W2", "Visible"))
+                ),
+            ) as upstream:
+                research = await research_search(
+                    OpenAlexClient(upstream), q="fixture", limit=10
+                )
+            async with httpx.AsyncClient(
+                base_url="https://huggingface.co",
+                transport=httpx.MockTransport(
+                    lambda _: httpx.Response(
+                        200,
+                        json=[
+                            {"id": "sample/example", "private": False},
+                            {"id": "sample/other", "private": False},
+                        ],
+                    )
+                ),
+            ) as upstream:
+                metadata = MetadataHTTP(
+                    upstream, RequestBudget(), provider="huggingface"
+                )
+                models = await artifact_search(
+                    kind="model", http=metadata, q="example", limit=10
+                )
+        self.assertEqual([item.source_id for item in research.items], ["W2"])
+        self.assertEqual(
+            [item.source_id for item in models.items], ["model:sample/other"]
+        )
 
     async def test_failure_resume_idempotency_and_public_evidence(self) -> None:
         calls = []
