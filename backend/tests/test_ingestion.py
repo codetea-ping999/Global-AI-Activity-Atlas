@@ -21,6 +21,7 @@ from app.public_catalog import (
     refresh_public_catalog,
     save_public_page,
 )
+from app.related_store import review_relation
 from app.stored_research import read_work
 
 TEST_URL = os.environ.get("ATLAS_TEST_DATABASE_URL")
@@ -284,6 +285,210 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.count("ingestion_runs"), 2)
         self.assertEqual(await self.count("artifacts"), 2)
 
+    async def test_related_api_and_operator_review(self) -> None:
+        first = work("W1", "Retrieval augmented generation")
+        duplicate = work("W2", "Independent title")
+        duplicate["doi"] = "https://doi.org/10.1000/SAME-FIXTURE"
+        different = work("W3", "Retrieval augmented generation")
+        different["doi"] = "https://doi.org/10.1000/different"
+        withdrawn = work("W4", "Withdrawal", pulled=True)
+        async with httpx.AsyncClient(
+            base_url=OPENALEX_API,
+            transport=httpx.MockTransport(
+                lambda _: page(first, duplicate, different, withdrawn)
+            ),
+        ) as http:
+            await ingest_openalex(
+                self.db, OpenAlexClient(http), query=QUERY, since=START, through=END
+            )
+
+        now = datetime.now(UTC)
+        for id in (21, 22):
+            model = PublicArtifact(
+                source="github",
+                kind="repository",
+                source_id=str(id),
+                source_url=f"https://github.com/test/repo-{id}",
+                title=f"test/repo-{id}",
+                licenses=[],
+                tags=[],
+                purpose="Example implementation for https://openalex.org/W1.",
+            )
+            await save_public_page(
+                self.db,
+                ArtifactSearchResult(
+                    query="fixture", source="github", kind="repository", items=[model]
+                ),
+                now,
+            )
+        # Simulate a row that expired while the cleanup job was offline.
+        await self.db.execute(
+            "UPDATE artifacts SET observed_at = %s WHERE source = 'github' AND source_native_id = '21'",
+            (now - timedelta(days=4),),
+        )
+        transport = httpx.ASGITransport(app=app)
+        with patch.dict(
+            "os.environ", {"ATLAS_DATABASE_URL": self.url, "ATLAS_EMBED_MODEL": ""}
+        ):
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://atlas"
+            ) as client:
+                params = {"source": "openalex", "id": "W1"}
+                response = await client.get(
+                    "/api/v1/relations/suggestions", params=params
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                items = response.json()["items"]
+                self.assertEqual(
+                    [(item["source_id"], item["relation"]) for item in items],
+                    [
+                        ("W2", "same_artifact"),
+                        ("22", "complementary"),
+                        ("W3", "similar_goal"),
+                    ],
+                )
+                self.assertEqual(items[0]["review_status"], "candidate")
+                self.assertEqual(
+                    items[0]["evidence"][1]["source_url"], "https://openalex.org/W2"
+                )
+                self.assertTrue(items[0]["evidence"][1]["observed_at"].endswith("Z"))
+                self.assertEqual(await self.count("relations"), 0)
+                with self.assertRaisesRegex(ValueError, "matching source-reported DOI"):
+                    await review_relation(
+                        self.db,
+                        ("openalex", "W1"),
+                        ("openalex", "W3"),
+                        "same_artifact",
+                        "confirmed",
+                        "Titles match",
+                    )
+                for status in ("confirmed", "rejected"):
+                    await review_relation(
+                        self.db,
+                        ("openalex", "W2"),
+                        ("openalex", "W1"),
+                        "same_artifact",
+                        status,
+                        "Operator reviewed sources",
+                    )
+                    response = await client.get(
+                        "/api/v1/relations/suggestions", params=params
+                    )
+                    items = response.json()["items"]
+                    if status == "confirmed":
+                        self.assertEqual(items[0]["review_status"], status)
+                    else:
+                        self.assertEqual(
+                            [item["source_id"] for item in items], ["22", "W3"]
+                        )
+                self.assertEqual(await self.count("relations"), 1)
+                for source, hidden in (("github", "21"), ("openalex", "W4")):
+                    response = await client.get(
+                        "/api/v1/relations/suggestions",
+                        params={"source": source, "id": hidden},
+                    )
+                    self.assertEqual(response.status_code, 404)
+
+    async def test_embeddings_add_cross_language_candidates(self) -> None:
+        entry = work("W15", "Automatic speech recognition")
+        async with httpx.AsyncClient(
+            base_url=OPENALEX_API,
+            transport=httpx.MockTransport(lambda _: page(entry)),
+        ) as http:
+            await ingest_openalex(
+                self.db, OpenAlexClient(http), query=QUERY, since=START, through=END
+            )
+        anchor = PublicArtifact(
+            source="huggingface",
+            kind="model",
+            source_id="model:fixture/japanese",
+            source_url="https://huggingface.co/fixture/japanese",
+            title="音声認識",
+            purpose="録音の自動文字起こし",
+            licenses=[],
+            tags=[],
+        )
+        await save_public_page(
+            self.db,
+            ArtifactSearchResult(
+                query="fixture", source="huggingface", kind="model", items=[anchor]
+            ),
+            datetime.now(UTC),
+        )
+        transport = httpx.ASGITransport(app=app)
+        with (
+            patch.dict(
+                "os.environ",
+                {"ATLAS_DATABASE_URL": self.url, "ATLAS_EMBED_MODEL": "fixture"},
+            ),
+            patch("app.related_store.embed", new_callable=AsyncMock) as embeddings,
+        ):
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://atlas"
+            ) as client:
+                params = {"source": "huggingface", "id": anchor.source_id}
+                embeddings.return_value = [[1.0, 0], [1.0, 0]]
+                response = await client.get(
+                    "/api/v1/relations/suggestions", params=params
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                hybrid = response.json()
+                self.assertEqual(hybrid["ranking"], "hybrid")
+                self.assertEqual(hybrid["items"][0]["source_id"], "W15")
+                self.assertEqual(hybrid["items"][0]["reason"], "embedding_similarity")
+                self.assertEqual(hybrid["items"][0]["relation"], "similar_goal")
+                embeddings.return_value = None
+                response = await client.get(
+                    "/api/v1/relations/suggestions", params=params
+                )
+                self.assertEqual(response.json(), {"ranking": "keyword", "items": []})
+
+    async def test_japanese_lexical_candidates_are_found_in_postgres(self) -> None:
+        items = [
+            PublicArtifact(
+                source="huggingface",
+                kind="model",
+                source_id=f"model:fixture/{name}",
+                source_url=f"https://huggingface.co/fixture/{name}",
+                title=title,
+                licenses=[],
+                tags=[],
+            )
+            for name, title in (
+                ("one", "音声認識モデル"),
+                ("two", "音声認識システム"),
+                ("fullwidth", "ドラゴンクエスト"),
+                ("halfwidth", "ﾄﾞﾗｺﾞﾝｸｴｽﾄ"),
+            )
+        ]
+        await save_public_page(
+            self.db,
+            ArtifactSearchResult(
+                query="fixture", source="huggingface", kind="model", items=items
+            ),
+            datetime.now(UTC),
+        )
+        with patch.dict(
+            "os.environ", {"ATLAS_DATABASE_URL": self.url, "ATLAS_EMBED_MODEL": ""}
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://atlas"
+            ) as client:
+                for anchor, expected in ((0, 1), (2, 3), (3, 2)):
+                    with self.subTest(anchor=items[anchor].title):
+                        response = await client.get(
+                            "/api/v1/relations/suggestions",
+                            params={"source": "huggingface", "id": items[anchor].source_id},
+                        )
+                        self.assertEqual(response.status_code, 200, response.text)
+                        suggestions = response.json()["items"]
+                        self.assertEqual(
+                            [item["source_id"] for item in suggestions],
+                            [items[expected].source_id],
+                        )
+                        self.assertEqual(suggestions[0]["reason"], "shared_terms")
+        self.assertEqual(await self.count("relations"), 0)
+
     async def count(self, table: str) -> int:
         cursor = await self.db.execute(
             sql.SQL("SELECT count(*) AS total FROM {}").format(sql.Identifier(table))
@@ -422,6 +627,21 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
                 papers = await client.get(
                     "/api/v1/research/indexed/search", params={"q": "bert"}
                 )
+                paper = await client.get(
+                    "/api/v1/research/indexed/item", params={"id": "W50"}
+                )
+                exact_model = await client.get(
+                    "/api/v1/artifacts/model/indexed/item",
+                    params={"id": "model:sample/BERT"},
+                )
+                wrong_kind = await client.get(
+                    "/api/v1/artifacts/space/indexed/item",
+                    params={"id": "model:sample/BERT"},
+                )
+                expired_dataset = await client.get(
+                    "/api/v1/artifacts/dataset/indexed/item",
+                    params={"id": "dataset:sample/BERT"},
+                )
             with patch.dict(os.environ, {"ATLAS_DATABASE_URL": ""}):
                 missing = await client.get(
                     "/api/v1/artifacts/model/indexed/search", params={"q": "bert"}
@@ -434,6 +654,9 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(models.json()["items"][0]["source_updated_at"])
         self.assertEqual(datasets.status_code, 200)
         self.assertEqual(datasets.json()["items"], [])
+        self.assertEqual(exact_model.json(), models.json()["items"][0])
+        self.assertEqual(wrong_kind.status_code, 404)
+        self.assertEqual(expired_dataset.status_code, 404)
         self.assertEqual(
             [item["source_id"] for item in papers.json()["items"]], ["W50"]
         )
@@ -441,6 +664,7 @@ class IngestionTests(unittest.IsolatedAsyncioTestCase):
             papers.json()["items"][0]["observed_at"],
             expired.isoformat().replace("+00:00", "Z"),
         )
+        self.assertEqual(paper.json(), papers.json()["items"][0])
         self.assertEqual(missing.status_code, 503)
         self.assertEqual(await purge_expired_public(self.db), 1)
         self.assertEqual(await purge_expired_public(self.db), 0)

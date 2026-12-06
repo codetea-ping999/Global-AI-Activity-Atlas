@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg.rows import DictRow
 from pydantic import BaseModel
 
@@ -37,29 +37,40 @@ class IndexedResearchSearchResult(ResearchSearchResult):
 
 
 async def search_index(
-    db: AsyncConnection[DictRow], query: str, limit: int
+    db: AsyncConnection[DictRow],
+    query: str,
+    limit: int,
+    *,
+    source_id: str | None = None,
 ) -> IndexedResearchSearchResult:
+    predicate = (
+        sql.SQL("source_native_id = %s")
+        if source_id is not None
+        else sql.SQL(
+            "to_tsvector('simple', title) @@ websearch_to_tsquery('simple', %s)"
+        )
+    )
     cursor = await db.execute(
-        """SELECT a.source_native_id, a.canonical_url, a.title, a.source_updated_at, a.observed_at,
+        sql.SQL("""SELECT a.source_native_id, a.canonical_url, a.title, a.source_updated_at, a.observed_at,
                   e.doi, e.publication_date, e.landing_page_url, e.license
            FROM (
                SELECT id, source_native_id, canonical_url, title, source_updated_at, observed_at
                FROM artifacts
                WHERE source = 'openalex' AND kind = 'research_work' AND NOT is_pulled
-                     AND to_tsvector('simple', title) @@ websearch_to_tsquery('simple', %s)
+                     AND {}
                ORDER BY source_updated_at DESC, source_native_id
                LIMIT %s
            ) a
            LEFT JOIN LATERAL (
-               SELECT max(value #>> '{}') FILTER (WHERE source_field = 'doi') AS doi,
-                      max(value #>> '{}') FILTER (WHERE source_field = 'publication_date') AS publication_date,
-                      max(value #>> '{}') FILTER (WHERE source_field = 'primary_location.landing_page_url') AS landing_page_url,
-                      max(value #>> '{}') FILTER (WHERE source_field = 'primary_location.license') AS license
+               SELECT max(value #>> '{{}}') FILTER (WHERE source_field = 'doi') AS doi,
+                      max(value #>> '{{}}') FILTER (WHERE source_field = 'publication_date') AS publication_date,
+                      max(value #>> '{{}}') FILTER (WHERE source_field = 'primary_location.landing_page_url') AS landing_page_url,
+                      max(value #>> '{{}}') FILTER (WHERE source_field = 'primary_location.license') AS license
                FROM evidence
                WHERE artifact_id = a.id AND extraction_method = 'openalex_api'
            ) e ON true
-           ORDER BY a.source_updated_at DESC, a.source_native_id""",
-        (query, limit),
+           ORDER BY a.source_updated_at DESC, a.source_native_id""").format(predicate),
+        (source_id if source_id is not None else query, limit),
     )
     return IndexedResearchSearchResult(
         query=query,
