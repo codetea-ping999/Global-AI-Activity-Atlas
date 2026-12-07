@@ -115,16 +115,17 @@ async def _save_artifact(
     cursor = await db.execute(
         """INSERT INTO artifacts (
                id, source, source_native_id, kind, canonical_url, title,
-               source_updated_at, observed_at, index_text
+               source_updated_at, observed_at, index_text, github_owner_id
            )
-           SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s
+           SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
            WHERE %s::timestamptz > statement_timestamp() - %s
            ON CONFLICT (source, source_native_id) DO UPDATE SET
                canonical_url = excluded.canonical_url,
                title = excluded.title,
                source_updated_at = excluded.source_updated_at,
                observed_at = excluded.observed_at,
-               index_text = excluded.index_text
+               index_text = excluded.index_text,
+               github_owner_id = excluded.github_owner_id
            WHERE NOT artifacts.is_pulled
                  AND artifacts.observed_at < excluded.observed_at
                  AND (
@@ -142,6 +143,7 @@ async def _save_artifact(
             item.source_updated_at,
             observed_at,
             index_text,
+            item.github_owner_id,
             observed_at,
             CATALOG_RETENTION,
         ),

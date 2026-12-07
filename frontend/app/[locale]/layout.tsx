@@ -30,7 +30,10 @@ export default async function LocaleLayout({
           <a className="skip-link" href="#main">
             {t.skip}
           </a>
-          <SiteHeader locale={locale} />
+          <SiteHeader
+            locale={locale}
+            profilesEnabled={process.env.ATLAS_PROFILES_ENABLED === "1"}
+          />
           <main className="frame" id="main">
             {children}
           </main>

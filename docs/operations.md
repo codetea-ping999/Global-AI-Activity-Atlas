@@ -37,7 +37,7 @@ uv build
 cd frontend
 npm ci
 npm run typecheck
-ATLAS_API_BASE_URL=http://127.0.0.1:4382 npm run build
+ATLAS_API_BASE_URL=http://127.0.0.1:4382 ATLAS_PROFILES_ENABLED=1 npm run build
 npm exec playwright install chromium
 npm run test:e2e
 npm audit --omit=dev --audit-level=high

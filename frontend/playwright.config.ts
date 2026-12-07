@@ -19,7 +19,7 @@ export default defineConfig({
     {
       command: "npm run start -- --hostname 127.0.0.1 --port 4381",
       url: `${frontend}/en`,
-      env: { ATLAS_API_BASE_URL: fixture },
+      env: { ATLAS_API_BASE_URL: fixture, ATLAS_PROFILES_ENABLED: "1" },
       timeout: 30_000,
       reuseExistingServer: false,
     },

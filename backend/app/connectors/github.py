@@ -62,6 +62,14 @@ def _normalize_page(records: list[object]) -> list[PublicArtifact]:
         license_info = record.get("license")
         spdx = license_info.get("spdx_id") if isinstance(license_info, dict) else None
         archived = record.get("archived")
+        owner = record.get("owner")
+        owner_id = owner.get("id") if isinstance(owner, dict) else None
+        if (
+            not isinstance(owner_id, int)
+            or isinstance(owner_id, bool)
+            or not 0 < owner_id < 2**63
+        ):
+            owner_id = None
         items[str(repo_id)] = PublicArtifact(
             source="github",
             kind="repository",
@@ -74,5 +82,6 @@ def _normalize_page(records: list[object]) -> list[PublicArtifact]:
             stars=metadata_count(record.get("stargazers_count")),
             purpose=metadata_description(record.get("description")),
             archived=archived if isinstance(archived, bool) else None,
+            github_owner_id=owner_id,
         )
     return list(items.values())

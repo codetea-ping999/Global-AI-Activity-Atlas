@@ -1,0 +1,146 @@
+.page {
+  display: grid;
+  gap: 1.75rem;
+}
+
+.page h1,
+.page h2,
+.page h3 {
+  margin: 0 0 0.5rem;
+}
+
+.page p {
+  margin: 0.5rem 0;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.fields label {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.fields input:not([type="checkbox"]),
+.fields textarea,
+.fields select {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.fields textarea {
+  resize: vertical;
+}
+
+.fields .check {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.check input {
+  margin: 0.25rem 0 0;
+}
+
+.tagFields,
+.directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+}
+
+.directory {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.directory dt {
+  font-weight: 600;
+}
+
+.directory dd {
+  margin: 0 0 0.5rem;
+}
+
+.directory a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bio {
+  white-space: pre-line;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.error {
+  color: #9b2921;
+}
+
+.notice {
+  font-weight: 600;
+}
+
+.report {
+  margin-top: 0.75rem;
+}
+
+.report summary {
+  cursor: pointer;
+}
+
+.report form {
+  margin-top: 0.5rem;
+}
+
+.reportLink {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.claims {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.claims li,
+.repositoryList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.75rem;
+}
+
+.repositoryList h4 {
+  margin: 0.75rem 0 0.25rem;
+}
