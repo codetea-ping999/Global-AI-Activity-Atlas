@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 
-from app.related import HOSTS, Artifact, embed, embedding_settings, rank
+from app.related import HOSTS, Artifact, Suggestion, embed, embedding_settings, rank
 
 FIXTURE = Path(__file__).parent / "fixtures" / "relation_labels.json"
 
@@ -53,6 +53,29 @@ def load_labels():
     return artifacts, groups, explicit
 
 
+def is_traceable(item: Suggestion, anchor: Artifact, candidate: Artifact) -> bool:
+    sources = {artifact.source_url: artifact for artifact in (anchor, candidate)}
+    if item.source_url != candidate.source_url or {
+        entry.source_url for entry in item.evidence
+    } != sources.keys():
+        return False
+
+    for entry in item.evidence:
+        source = sources[entry.source_url]
+        expected_values = {
+            "catalog_metadata": (source.title, source.text),
+            "doi": (source.doi,),
+            "purpose": (source.purpose,),
+        }
+        if (
+            not entry.value.strip()
+            or entry.value not in expected_values[entry.field]
+            or entry.observed_at != source.observed_at
+        ):
+            return False
+    return True
+
+
 def measure(artifacts, groups, explicit, vectors=None, *, embedding_only=False):
     by_key = {item.key: name for name, item in artifacts.items()}
     totals = {"returned": 0, "false_merges": 0, "traced": 0, "explicit_hits": 0}
@@ -84,10 +107,7 @@ def measure(artifacts, groups, explicit, vectors=None, *, embedding_only=False):
                 totals["false_merges"] += (
                     item.relation == "same_artifact" and expected != item.relation
                 )
-                totals["traced"] += {entry.source_url for entry in item.evidence} == {
-                    item.source_url,
-                    artifacts[anchor].source_url,
-                } and all(entry.value and entry.observed_at for entry in item.evidence)
+                totals["traced"] += is_traceable(item, artifacts[anchor], artifacts[label])
         per_topic[topic] = round(hits / (len(labels) * 5), 4)
         total_hits += hits
     samples = len(durations)
