@@ -1,6 +1,8 @@
 """Guard relation evidence and identity against the labeled offline corpus."""
 
 import unittest
+from datetime import timedelta
+from unittest.mock import patch
 
 from evaluate_relations import load_labels, measure
 
@@ -44,6 +46,32 @@ class RelatedEvaluationTests(unittest.TestCase):
 
         self.assertEqual(result["precision_at_5"], 0.2)
         self.assertEqual(result["explicit_relations_retrieved"], 2)
+
+    def test_traceability_rejects_evidence_that_disagrees_with_fixture(self) -> None:
+        artifacts, _, _ = load_labels()
+        names = ("rag-paper", "rag-duplicate")
+        artifacts = {name: artifacts[name] for name in names}
+        groups = {"rag": names}
+        explicit = {frozenset(names): "same_artifact"}
+
+        for mismatch in ("source_url", "value", "observed_at"):
+            with self.subTest(mismatch=mismatch):
+
+                def rank_with_incorrect_evidence(anchor, candidates, *, mismatch=mismatch, **kwargs):
+                    response = rank(anchor, candidates, **kwargs)
+                    item = response.items[0]
+                    evidence = item.evidence[1]
+                    if mismatch == "source_url":
+                        item.source_url = "https://openalex.org/W999"
+                        evidence.source_url = item.source_url
+                    elif mismatch == "value":
+                        evidence.value = "https://doi.org/10.1000/unrelated"
+                    else:
+                        evidence.observed_at += timedelta(days=1)
+                    return response
+
+                with patch("evaluate_relations.rank", side_effect=rank_with_incorrect_evidence):
+                    self.assertEqual(measure(artifacts, groups, explicit)["traceability"], 0)
 
     def test_identical_embeddings_cannot_imply_the_same_artifact(self) -> None:
         artifacts, _, _ = load_labels()
