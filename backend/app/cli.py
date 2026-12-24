@@ -5,7 +5,10 @@ import asyncio
 import json
 import os
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date
+from pathlib import Path
 
 import httpx
 import psycopg
@@ -17,6 +20,7 @@ from app.connectors.openalex import OPENALEX_API, OpenAlexClient
 from app.connectors.public import metadata_http
 from app.database import connect, database_url, migrate
 from app.ingestion import IngestionConfigurationError, ingest_openalex
+from app.maintenance import cycle_exit_code, load_plan, maintenance_lock, run_cycle
 from app.public_catalog import purge_expired_public, refresh_public_catalog
 from app.related import SOURCES
 from app.related_store import review_relation
@@ -27,6 +31,36 @@ from app.telemetry import (
     ingestion_run,
     telemetry_runtime,
 )
+
+
+@asynccontextmanager
+async def _openalex_client() -> AsyncIterator[OpenAlexClient]:
+    key = os.environ.get("OPENALEX_API_KEY")
+    if not key or any(not 33 <= ord(char) <= 126 for char in key):
+        raise IngestionConfigurationError(
+            "set OPENALEX_API_KEY to a key with OpenAlex sync access"
+        )
+    async with httpx.AsyncClient(
+        base_url=OPENALEX_API,
+        timeout=15,
+        follow_redirects=False,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "User-Agent": "Global-AI-Activity-Atlas/0.1",
+        },
+    ) as client:
+        yield OpenAlexClient(client)
+
+
+async def _maintain(url: str, plan_path: Path) -> int:
+    plan = load_plan(plan_path)
+    async with await connect(url) as db, maintenance_lock(db) as locked:
+        if not locked:
+            print(json.dumps({"status": "busy"}))
+            return 1
+        results = await run_cycle(db, plan, metadata_http, _openalex_client)
+    print(json.dumps({"results": results}))
+    return cycle_exit_code(results)
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -64,6 +98,8 @@ async def _run(args: argparse.Namespace) -> int:
             )
         print(result.model_dump_json())
         return 0
+    if args.command == "maintain-catalog":
+        return await _maintain(url, args.plan)
     if args.command == "review-relation":
         subject, target = tuple(args.subject), tuple(args.target)
         if subject[0] not in SOURCES or target[0] not in SOURCES:
@@ -80,26 +116,10 @@ async def _run(args: argparse.Namespace) -> int:
         print(json.dumps(review, default=str))
         return 0
 
-    key = os.environ.get("OPENALEX_API_KEY")
-    if not key or any(not 33 <= ord(char) <= 126 for char in key):
-        raise IngestionConfigurationError(
-            "set OPENALEX_API_KEY to a key with OpenAlex sync access"
-        )
-    async with (
-        await connect(url) as db,
-        httpx.AsyncClient(
-            base_url=OPENALEX_API,
-            timeout=15,
-            follow_redirects=False,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "User-Agent": "Global-AI-Activity-Atlas/0.1",
-            },
-        ) as client,
-    ):
+    async with await connect(url) as db, _openalex_client() as client:
         result = await ingest_openalex(
             db,
-            OpenAlexClient(client),
+            client,
             query=args.query,
             since=args.since,
             through=args.through,
@@ -135,6 +155,10 @@ def main() -> int:
     commands.add_parser(
         "purge-public", help="delete expired public metadata and its evidence"
     )
+    maintain = commands.add_parser(
+        "maintain-catalog", help="run one scheduled maintenance cycle from a TOML plan"
+    )
+    maintain.add_argument("--plan", type=Path, required=True)
     public = commands.add_parser(
         "ingest-public", help="index one page of public metadata"
     )

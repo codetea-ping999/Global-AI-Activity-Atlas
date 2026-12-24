@@ -135,9 +135,10 @@ from the environment.
 Each cycle purges expired public records even when a provider is unavailable.
 Targets run in order within the public and OpenAlex sections, starting with
 public targets. A PostgreSQL lock prevents overlapping maintenance cycles on
-the same database. A provider cooldown of up to 24 hours is stored in the
-database and later scheduled cycles skip that provider until it expires.
-Other providers can continue. Coordinate the interactive API and manual
+the same database. When a provider rate limits a request, the cycle skips that
+provider's remaining targets and reports them as `cooldown`; other providers
+continue. The cooldown is not stored: the next scheduled cycle tries the
+provider again. Coordinate the interactive API and manual
 ingestion request budgets separately when they share an egress address.
 
 The result identifies each target by section position and reports success,
